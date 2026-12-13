@@ -25,7 +25,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class JsScriptEngineTest {
+public class JsScriptEngineTest {
 
   static final String CHAT = "-100500";
   static JsScriptEngine engine = new JsScriptEngine(properties(Duration.ofSeconds(5), 200_000));
@@ -33,7 +33,7 @@ class JsScriptEngineTest {
   RecordingChatGateway gateway;
   IsolatedScriptServices services;
 
-  static BotProperties properties(Duration timeout, long statements) {
+  public static BotProperties properties(Duration timeout, long statements) {
     return new BotProperties(new BotProperties.Telegram("TestBot", "t"), "memory", "", "",
         "Europe/Moscow", new BotProperties.Workers(1, 10),
         new BotProperties.Scripts(100, 20000, timeout, statements, 100_000, 10,

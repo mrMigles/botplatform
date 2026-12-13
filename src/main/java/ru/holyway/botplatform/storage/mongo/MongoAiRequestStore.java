@@ -38,6 +38,12 @@ public class MongoAiRequestStore implements AiRequestStore {
   }
 
   @Override
+  public java.util.Optional<AiRequest> findById(String id) {
+    return java.util.Optional.ofNullable(mongo.findById(id, Document.class, COLLECTION))
+        .map(MongoAiRequestStore::fromDocument);
+  }
+
+  @Override
   public void update(AiRequest r) {
     mongo.findAndReplace(Query.query(Criteria.where("_id").is(r.id())), toDocument(r), COLLECTION);
   }

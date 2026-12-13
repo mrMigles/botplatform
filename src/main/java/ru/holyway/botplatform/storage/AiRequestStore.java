@@ -7,6 +7,8 @@ public interface AiRequestStore {
 
   AiRequest insert(AiRequest request);
 
+  java.util.Optional<AiRequest> findById(String id);
+
   void update(AiRequest request);
 
   long countByUserSince(long userId, Instant since);

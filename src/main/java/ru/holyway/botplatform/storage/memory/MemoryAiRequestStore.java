@@ -24,6 +24,11 @@ public class MemoryAiRequestStore implements AiRequestStore {
   }
 
   @Override
+  public java.util.Optional<AiRequest> findById(String id) {
+    return java.util.Optional.ofNullable(requests.get(id));
+  }
+
+  @Override
   public void update(AiRequest request) {
     requests.put(request.id(), request);
   }

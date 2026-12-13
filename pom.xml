@@ -83,6 +83,13 @@
             <type>pom</type>
         </dependency>
 
+        <!-- AI agent: native Claude support (any OpenAI compatible endpoint works without it) -->
+        <dependency>
+            <groupId>com.anthropic</groupId>
+            <artifactId>anthropic-java</artifactId>
+            <version>3.3.0</version>
+        </dependency>
+
         <!-- Script runtime helpers (HTTP, JSON, HTML) -->
         <dependency>
             <groupId>org.apache.httpcomponents.client5</groupId>

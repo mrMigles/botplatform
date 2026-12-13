@@ -67,7 +67,7 @@ public class JsCompiledScript implements CompiledScript {
   }
 
   /** Cheap Java side checks so most messages never create a sandbox context. */
-  boolean mayHandle(ScriptEvent event) {
+  public boolean mayHandle(ScriptEvent event) {
     TelegramMessageEntity entity = event.entity();
     if (event.kind() == ScriptEvent.Kind.CALLBACK) {
       String data = entity.getCallbackQuery() == null ? null : entity.getCallbackQuery().getData();
