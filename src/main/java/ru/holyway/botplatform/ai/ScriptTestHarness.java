@@ -258,7 +258,9 @@ public class ScriptTestHarness {
     if (node.hasNonNull("last_name")) {
       user.setLastName(node.get("last_name").asText());
     }
-    user.setUserName(node.hasNonNull("username") ? node.get("username").asText() : "tester");
+    if (node.hasNonNull("username")) {
+      user.setUserName(node.get("username").asText());
+    }
     user.setIsBot(false);
     return user;
   }

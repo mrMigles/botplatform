@@ -368,7 +368,8 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
   }
 
   static String feedback(Attempt attempt) {
-    StringBuilder text = new StringBuilder("The previous answer did not pass verification.\n");
+    StringBuilder text = new StringBuilder(attempt.ok() ? "Verification passed.\n"
+        : "The previous answer did not pass verification.\n");
     if (attempt.error() != null) {
       text.append(attempt.error()).append('\n');
     }

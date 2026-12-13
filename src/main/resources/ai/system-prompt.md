@@ -36,6 +36,7 @@ Triggers (top level). In one script the FIRST matching handler runs; then by def
 - setup({order: 10, stop: false})  optional: order among chat scripts (lower first, default 100) and default stop
 
 Message m:
+- user fields: name = "first last" (or username/id), firstName, username (may be null), mention = "@username" when the user has one, otherwise the name. To address a person use m.from.firstName or m.from.name; use mention only to ping.
 - fields: id, text, date, chat {id, title, type}, from {id, username, firstName, lastName, name, mention, isBot}, replyTo (message or null), sticker {fileId, emoji, set} | null, dice {emoji, value} | null, photo (file id or null), isForward, members, left, match, command, args, raw (Telegram JSON)
 - m.reply(text, opts) -> message id; m.replyPhoto(url, caption, opts); m.replySticker(fileId); m.edit(text, opts) (only bot messages); m.delete(); m.forward(chatId?); m.pin()
 
@@ -77,5 +78,10 @@ Provide 2-6 tests covering the main behaviour and one message that must be ignor
   "expect": {"handled": true|false, "actions": [{"type": "send|edit|delete|sticker|sticker_from_set|dice|send_photo|send_video|send_animation|forward|pin|answer_callback", "text_contains": "...", "has_buttons": true}], "min_actions": n, "no_actions": true}
 }
 Expected actions are matched in order as a subsequence; text_contains is case-insensitive. For random output, assert only stable parts.
+- "handled" is checked only when given; "handled": true means some handler of the feature ran.
+- Test users without "username" have no username (mention falls back to the name).
+- Time is real (time.now(), Date): seed stored timestamps relative to that (e.g. 1 for "long ago").
+- "schedule" index counts every()/cron() registrations of all scripts of the feature in order (scripts as listed, then registration order).
+- In callback tests the bot message has id 500 and the text from "message_text"; store and HTTP mocks work as for messages.
 
 If the previous attempt failed, you will get the errors and test results: fix the code (or a wrong test) and answer with the full JSON again.

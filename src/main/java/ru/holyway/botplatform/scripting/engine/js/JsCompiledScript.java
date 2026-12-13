@@ -96,7 +96,7 @@ public class JsCompiledScript implements CompiledScript {
       return HandleResult.SKIPPED;
     }
     return run(event, services, record, new TelegramChatGateway(event.entity().getSender()),
-        services.http()::execute).result();
+        (method, url, headers, body) -> services.http().execute(method, url, headers, body)).result();
   }
 
   /** Result of one sandbox run, with the script's log lines (used by the AI test harness). */
@@ -128,7 +128,8 @@ public class JsCompiledScript implements CompiledScript {
   public void runSchedule(int index, ScriptEvent event, ScriptServices services,
                           ScriptRecord record) {
     runSchedule(index, event, services, record,
-        new TelegramChatGateway(event.entity().getSender()), services.http()::execute);
+        new TelegramChatGateway(event.entity().getSender()),
+        (method, url, headers, body) -> services.http().execute(method, url, headers, body));
   }
 
   public List<String> runSchedule(int index, ScriptEvent event, ScriptServices services,
