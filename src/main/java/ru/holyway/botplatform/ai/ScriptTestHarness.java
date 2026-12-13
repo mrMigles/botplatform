@@ -187,7 +187,8 @@ public class ScriptTestHarness {
     };
   }
 
-  private static ScriptEvent event(String chatId, JsonNode event, String type) {
+  /** Builds a fake update from the test event format (also used by the web playground). */
+  public static ScriptEvent event(String chatId, JsonNode event, String type) {
     if (type.equals("callback")) {
       Message botMessage = new Message();
       botMessage.setMessageId(500);

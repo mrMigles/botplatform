@@ -197,12 +197,12 @@ public class ScriptRuntime {
   // ---------------------------------------------------------------- changes
 
   /** Validates, compiles (strictly), persists and activates a new script. */
-  public LoadedScript create(String chatId, String engineId, String source, long ownerId,
+  public synchronized LoadedScript create(String chatId, String engineId, String source, long ownerId,
                              String feature, String name, String origin)
       throws ScriptCompileException, LimitExceededException {
     validate(chatId, source, null);
     ScriptEngine engine = engine(engineId);
-    Instant now = Instant.now();
+    Instant now = now();
     ScriptRecord record = new ScriptRecord(null, chatId, engineId, source.strip(), ownerId,
         feature, name, true, origin, now, now);
     CompiledScript compiled = engine.compile(record, true);
@@ -214,14 +214,14 @@ public class ScriptRuntime {
   }
 
   /** Replaces the source of an existing script (edit). */
-  public LoadedScript replace(String id, String newSource)
+  public synchronized LoadedScript replace(String id, String newSource)
       throws ScriptCompileException, LimitExceededException {
     LoadedScript current = byId.get(id);
     if (current == null) {
       throw new IllegalArgumentException("Скрипт не найден");
     }
     validate(current.record.chatId(), newSource, id);
-    ScriptRecord record = current.record.withSource(newSource.strip(), Instant.now());
+    ScriptRecord record = current.record.withSource(newSource.strip(), now());
     CompiledScript compiled = engine(record.engine()).compile(record, true);
     store.update(record);
     LoadedScript loaded = new LoadedScript(record, compiled, null, current.sequence);
@@ -231,12 +231,70 @@ public class ScriptRuntime {
     return loaded;
   }
 
-  public Optional<LoadedScript> setEnabled(String id, boolean enabled) {
+  /** Renames a script or moves it to another feature group (web editor). */
+  public synchronized Optional<LoadedScript> updateMeta(String id, String name, String feature) {
     LoadedScript current = byId.get(id);
     if (current == null) {
       return Optional.empty();
     }
-    ScriptRecord record = current.record.withEnabled(enabled, Instant.now());
+    ScriptRecord record = current.record.withMeta(blankToNull(name), blankToNull(feature),
+        now());
+    store.update(record);
+    LoadedScript loaded = new LoadedScript(record, current.compiled, current.loadError,
+        current.sequence);
+    put(loaded);
+    return Optional.of(loaded);
+  }
+
+  private static String blankToNull(String value) {
+    return value == null || value.isBlank() ? null : value.strip();
+  }
+
+  /**
+   * Reconciles memory with the store: picks up scripts created, changed or deleted by other
+   * instances (HA: a standby must be up to date when it takes over, and the web editor may be
+   * served by any instance).
+   */
+  public synchronized void sync() {
+    Map<String, ScriptRecord> stored = new java.util.HashMap<>();
+    store.findAll().forEach(r -> stored.put(r.id(), r));
+    for (LoadedScript current : new ArrayList<>(byId.values())) {
+      if (!stored.containsKey(current.record.id())) {
+        remove(current);
+      }
+    }
+    for (ScriptRecord record : stored.values()) {
+      LoadedScript current = byId.get(record.id());
+      if (current != null && same(current.record, record)) {
+        continue;
+      }
+      LoadedScript loaded = load(record);
+      if (current != null) {
+        loaded = new LoadedScript(loaded.record, loaded.compiled, loaded.loadError,
+            current.sequence);
+        unschedule(current);
+      }
+      put(loaded);
+      schedule(loaded);
+    }
+  }
+
+  static boolean same(ScriptRecord a, ScriptRecord b) {
+    return a.source().equals(b.source()) && a.enabled() == b.enabled()
+        && a.engine().equals(b.engine()) && Objects.equals(a.name(), b.name())
+        && Objects.equals(a.feature(), b.feature()) && a.ownerId() == b.ownerId();
+  }
+
+  private static Instant now() {
+    return Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+  }
+
+  public synchronized Optional<LoadedScript> setEnabled(String id, boolean enabled) {
+    LoadedScript current = byId.get(id);
+    if (current == null) {
+      return Optional.empty();
+    }
+    ScriptRecord record = current.record.withEnabled(enabled, now());
     store.update(record);
     LoadedScript loaded = new LoadedScript(record, current.compiled, current.loadError,
         current.sequence);
@@ -246,7 +304,7 @@ public class ScriptRuntime {
     return Optional.of(loaded);
   }
 
-  public boolean delete(String id) {
+  public synchronized boolean delete(String id) {
     LoadedScript current = byId.get(id);
     if (current == null) {
       return false;
@@ -256,14 +314,14 @@ public class ScriptRuntime {
     return true;
   }
 
-  public int clear(String chatId) {
+  public synchronized int clear(String chatId) {
     List<LoadedScript> scripts = list(chatId);
     store.deleteByChat(chatId);
     scripts.forEach(this::remove);
     return scripts.size();
   }
 
-  public int deleteFeature(String chatId, String feature) {
+  public synchronized int deleteFeature(String chatId, String feature) {
     List<LoadedScript> scripts = list(chatId).stream()
         .filter(s -> Objects.equals(feature, s.record.feature())).toList();
     scripts.forEach(s -> delete(s.record.id()));

@@ -1,0 +1,170 @@
+[
+ {
+  "id": "js-hello",
+  "title": "Приветствие",
+  "description": "Отвечает на «привет» с именем",
+  "engine": "js",
+  "category": "Основы",
+  "source": "on.text(/^(привет|хай|hello)\\b/i, m => m.reply(`И тебе привет, ${m.from.firstName || m.from.name}!`))"
+ },
+ {
+  "id": "js-command-api",
+  "title": "Команда с HTTP API",
+  "description": "/usd — курс доллара из открытого API",
+  "engine": "js",
+  "category": "Основы",
+  "source": "on.command('usd', m => {\n  const r = http.get('https://open.er-api.com/v6/latest/USD')\n  if (!r.ok) return m.reply('Сервис курсов недоступен')\n  m.reply(`1 $ = ${r.json().rates.RUB.toFixed(2)} ₽`)\n})"
+ },
+ {
+  "id": "js-buttons",
+  "title": "Кнопки и счётчик",
+  "description": "Голосование кнопками со счётчиком в store",
+  "engine": "js",
+  "category": "Основы",
+  "source": "on.command('like', m => chat.send('Нравится бот?', {buttons: [[{text: '👍', data: 'like:yes'}, {text: '👎', data: 'like:no'}]]}))\n\non.callback('like:', q => {\n  const n = store.incr('likes:' + q.payload)\n  q.answer(`Спасибо! ${q.payload === 'yes' ? '👍' : '👎'} уже ${n}`)\n})"
+ },
+ {
+  "id": "js-cron",
+  "title": "Утреннее сообщение",
+  "description": "Каждый будний день в 10:00 по Москве",
+  "engine": "js",
+  "category": "Расписание",
+  "source": "cron('0 10 * * 1-5', () => chat.send('Доброе утро ☀️'), {tz: 'Europe/Moscow'})"
+ },
+ {
+  "id": "js-every",
+  "title": "Периодическая задача",
+  "description": "Раз в час что-то делает",
+  "engine": "js",
+  "category": "Расписание",
+  "source": "every('1h', () => {\n  const n = store.incr('ticks')\n  if (n % 24 === 0) chat.send('Прошли сутки с момента запуска 🎉')\n})"
+ },
+ {
+  "id": "js-moderation",
+  "title": "Антимат",
+  "description": "Удаляет сообщения со стоп-словами",
+  "engine": "js",
+  "category": "Модерация",
+  "source": "const BAD = /\\b(казино|ставки)\\b/i\n\non.message(m => BAD.test(m.text), m => {\n  m.delete()\n  const n = store.incr('warn:' + m.from.id)\n  chat.send(`${html.escape(m.from.name)}, предупреждение ${n}/3`, {html: true})\n})"
+ },
+ {
+  "id": "js-f",
+  "title": "Press F",
+  "description": "На «F» отвечает стикером из набора",
+  "engine": "js",
+  "category": "Развлечения",
+  "source": "on.text('F', m => chat.sendRandomSticker('FforRespect'))"
+ },
+ {
+  "id": "js-info",
+  "title": "Инфо о сообщении",
+  "description": "/info в ответ на сообщение — JSON сообщения",
+  "engine": "js",
+  "category": "Утилиты",
+  "source": "on.command('info', m => {\n  if (!m.replyTo) return m.reply('Ответьте командой на сообщение')\n  m.reply('<pre>' + html.escape(JSON.stringify(m.replyTo.raw, null, 2).slice(0, 3500)) + '</pre>', {html: true})\n})"
+ },
+ {
+  "id": "01-greeting-sticker",
+  "title": "Ответ на привет",
+  "description": "Отвечаю «и тебе привет» на «привет» или «хай» и присылаю случайный стикер из набора HotCherry.",
+  "engine": "js",
+  "category": "Готовые фичи",
+  "source": "on.text(['привет','хай'], m => {\n  m.reply('и тебе привет')\n  chat.sendRandomSticker('HotCherry')\n})"
+ },
+ {
+  "id": "02-dice-darts",
+  "title": "Кубик и дартс",
+  "description": "/dice — бот кидает кубик 🎲. Если бросить дартс 🎯: 6 — поздравление, 1 — сочувствие.",
+  "engine": "js",
+  "category": "Готовые фичи",
+  "source": "on.command('dice', m => {\n  chat.sendDice('🎲')\n})\non.dice('🎯', m => {\n  if (m.dice.value === 6) m.reply('🎯 Прямо в яблочко! Поздравляю, ' + m.from.name + '!')\n  else if (m.dice.value === 1) m.reply('Эх, мимо... Сочувствую, ' + m.from.name + ' 😔')\n})"
+ },
+ {
+  "id": "03-quiz",
+  "title": "Викторина по столицам",
+  "description": "/quiz — вопрос про столицы с тремя кнопками, за правильный ответ +1 очко. /score — таблица лидеров.",
+  "engine": "js",
+  "category": "Готовые фичи",
+  "source": "const QUESTIONS = [\n  {q: 'Столица Франции?', a: ['Лион', 'Париж', 'Марсель'], c: 1},\n  {q: 'Столица Японии?', a: ['Токио', 'Осака', 'Киото'], c: 0},\n  {q: 'Столица Австралии?', a: ['Сидней', 'Мельбурн', 'Канберра'], c: 2}\n]\non.command('quiz', m => {\n  const i = random(0, QUESTIONS.length - 1)\n  const item = QUESTIONS[i]\n  m.reply('🌍 ' + item.q, {buttons: [item.a.map((t, j) => ({text: t, data: 'quiz:' + i + ':' + j}))]})\n})\non.callback('quiz:', q => {\n  const [i, j] = q.payload.split(':').map(Number)\n  const item = QUESTIONS[i]\n  if (!item) { q.answer('Вопрос устарел'); return }\n  const key = 'quiz:done:' + q.message.id\n  if (store.get(key)) { q.answer('Уже отвечено'); return }\n  if (j === item.c) {\n    store.set(key, '1')\n    const sc = store.getJson('quiz:score', {})\n    sc[q.from.name] = (sc[q.from.name] || 0) + 1\n    store.setJson('quiz:score', sc)\n    q.message.edit('🌍 ' + item.q + '\\n✅ ' + html.escape(q.from.name) + ' ответил верно: ' + item.a[item.c] + ' (+1)', {html: true})\n    q.answer('Верно! +1')\n  } else {\n    q.answer('Неверно, попробуй ещё', {alert: true})\n  }\n})\non.command('score', m => {\n  const sc = store.getJson('quiz:score', {})\n  const lines = Object.entries(sc).sort((a, b) => b[1] - a[1]).slice(0, 10)\n    .map(([name, n], k) => (k + 1) + '. ' + html.escape(name) + ' — ' + n)\n  m.reply(lines.length ? '🏆 <b>Лидеры</b>\\n' + lines.join('\\n') : 'Пока нет очков. Начни с /quiz', {html: true})\n})"
+ },
+ {
+  "id": "04-welcome",
+  "title": "Приветствие новичков",
+  "description": "Приветствую новых участников по имени и прошу представиться.",
+  "engine": "js",
+  "category": "Готовые фичи",
+  "source": "on.join(m => {\n  const names = m.members.map(u => u.firstName || u.name).join(', ')\n  chat.send('Привет, ' + names + '! 👋 Добро пожаловать в чат. Расскажи, пожалуйста, немного о себе: кто ты и чем занимаешься?')\n})"
+ },
+ {
+  "id": "05-usd",
+  "title": "Курс доллара",
+  "description": "/usd — показывает курс доллара к рублю.",
+  "engine": "js",
+  "category": "Готовые фичи",
+  "source": "on.command('usd', m => {\n  const r = http.get('https://open.er-api.com/v6/latest/USD')\n  if (!r.ok) { m.reply('Не удалось получить курс, попробуйте позже'); return }\n  const rub = r.json().rates && r.json().rates.RUB\n  if (!rub) { m.reply('В ответе нет курса рубля'); return }\n  m.reply('💵 1 USD = ' + rub.toFixed(2) + ' ₽')\n})"
+ },
+ {
+  "id": "06-moderation",
+  "title": "Антиказино модерация",
+  "description": "Удаляю сообщения со словами «казино» и «ставки», предупреждаю автора; после 3 предупреждений объявляю пользователя нарушителем.",
+  "engine": "js",
+  "category": "Готовые фичи",
+  "source": "on.text(/казино|ставки/i, m => {\n  m.delete()\n  const n = store.incr('warn:' + m.from.id)\n  if (n > 3) {\n    chat.send('🚫 ' + m.from.name + ' — нарушитель (предупреждений: ' + n + ')')\n  } else if (n === 3) {\n    chat.send('🚫 ' + m.from.name + ' — нарушитель! Это уже 3-е предупреждение.')\n  } else {\n    chat.send('⚠️ ' + m.from.name + ', такие сообщения запрещены. Предупреждение ' + n + '/3')\n  }\n})"
+ },
+ {
+  "id": "07-good-morning",
+  "title": "Доброе утро",
+  "description": "Каждый будний день в 10:00 по Москве пишу «Доброе утро, команда! Что сегодня делаем?».",
+  "engine": "js",
+  "category": "Готовые фичи",
+  "source": "cron('0 10 * * 1-5', () => {\n  chat.send('Доброе утро, команда! Что сегодня делаем?')\n}, {tz: 'Europe/Moscow'})"
+ },
+ {
+  "id": "08-remind",
+  "title": "Напоминания",
+  "description": "/remind 10m текст — запомню напоминание (s, m, h, d) и пришлю, когда время наступит; проверяю раз в минуту.",
+  "engine": "js",
+  "category": "Готовые фичи",
+  "source": "const UNITS = {s: 1000, m: 60000, h: 3600000, d: 86400000}\non.command('remind', m => {\n  const g = /^(\\d+)([smhd])\\s+(.+)$/s.exec((m.args || '').trim())\n  if (!g) { m.reply('Формат: /remind 10m текст (s, m, h, d)'); return }\n  const list = store.getJson('remind:list', [])\n  const at = time.now() + Number(g[1]) * UNITS[g[2]]\n  list.push({at, chatId: m.chat.id, user: m.from.name, text: g[3]})\n  store.setJson('remind:list', list)\n  m.reply('⏰ Напомню через ' + g[1] + g[2] + ': ' + g[3])\n})\nevery('1m', () => {\n  const list = store.getJson('remind:list', [])\n  const now = time.now()\n  const due = list.filter(r => r.at <= now)\n  if (!due.length) return\n  store.setJson('remind:list', list.filter(r => r.at > now))\n  due.slice(0, 4).forEach(r => chat.send('⏰ ' + r.user + ', напоминание: ' + r.text))\n})"
+ },
+ {
+  "id": "v1-hello",
+  "title": "Привет (v1)",
+  "description": "Классический DSL: ответ на привет",
+  "engine": "groovy",
+  "category": "Groovy v1",
+  "source": "script().when(message.text.cic(\"Привет\")).then(message.send(text(\"Привет, \").add(message.user).add(\"!\")))"
+ },
+ {
+  "id": "v1-delete",
+  "title": "Удалить по reply (v1)",
+  "description": "/delete в ответ удаляет сообщение",
+  "engine": "groovy",
+  "category": "Groovy v1",
+  "source": "script().when(message.isReply().and(message.text.eq(\"/delete\"))).then(reply.delete().andThen(message.send(\"выполнено\")))"
+ },
+ {
+  "id": "v1-history",
+  "title": "История дня (v1)",
+  "description": "Пересылает случайные старые сообщения в 4 утра",
+  "engine": "groovy",
+  "category": "Groovy v1",
+  "source": "script().when(cron(\"0 4 * * *\")).then(message.send(\"История дня:\").andThen(loop(wrap(retry(message(number(random(1409,100000)).asLong()).forward())),6)))"
+ },
+ {
+  "id": "v1-darts",
+  "title": "Дартс (v1)",
+  "description": "Реакция на бросок дартса",
+  "engine": "groovy",
+  "category": "Groovy v1",
+  "source": "script().when(message.json.path(\"$.dice.emoji\").eq(\"🎯\")).then(message.send(text(message.user).add(\" набрал \").add(message.json.path(\"$.dice.value\")).add(\" очк.\")))"
+ },
+ {
+  "id": "v1-counter",
+  "title": "Счётчик (v1)",
+  "description": "+1 увеличивает счёт",
+  "engine": "groovy",
+  "category": "Groovy v1",
+  "source": "script().when(message.text.eqic(\"+1\")).then(map.increment(\"score\").andThen(message.reply(text(\"Счёт: \").add(map.get(\"score\")))))"
+ }
+]

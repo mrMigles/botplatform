@@ -48,6 +48,11 @@ public record ScriptRecord(
         createdAt, now);
   }
 
+  public ScriptRecord withMeta(String newName, String newFeature, Instant now) {
+    return new ScriptRecord(id, chatId, engine, source, ownerId, newFeature, newName, enabled,
+        origin, createdAt, now);
+  }
+
   public ScriptRecord withFeature(String newFeature, Instant now) {
     return new ScriptRecord(id, chatId, engine, source, ownerId, newFeature, name, enabled, origin,
         createdAt, now);

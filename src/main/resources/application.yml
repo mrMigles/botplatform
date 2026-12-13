@@ -4,6 +4,11 @@ server:
 spring:
   main:
     banner-mode: off
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          no-cache: true
   data:
     mongodb:
       database: ${DATABASE:localhost}
@@ -45,3 +50,7 @@ bot:
     user-cooldown: ${AI_USER_COOLDOWN:10m}
     chat-daily-limit: ${AI_CHAT_DAILY_LIMIT:10}
     max-concurrent: ${AI_MAX_CONCURRENT:2}
+  web:
+    public-url: ${BOT_WEB_URL:}
+    session-ttl: ${BOT_WEB_SESSION_TTL:30d}
+    dev-login: ${BOT_WEB_DEV_LOGIN:false}

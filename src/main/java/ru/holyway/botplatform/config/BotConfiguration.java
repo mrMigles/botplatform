@@ -26,6 +26,8 @@ import ru.holyway.botplatform.storage.ErrorLogStore;
 import ru.holyway.botplatform.storage.ScriptStore;
 import ru.holyway.botplatform.storage.SecretStore;
 import ru.holyway.botplatform.storage.StatsStore;
+import ru.holyway.botplatform.scripting.ExamplesCatalog;
+import ru.holyway.botplatform.telegram.InlineCatalog;
 import ru.holyway.botplatform.telegram.TelegramBot;
 import ru.holyway.botplatform.telegram.UpdateRouter;
 
@@ -122,6 +124,13 @@ public class BotConfiguration {
         .scriptCommands(scripts);
     plugins.forEach(plugin -> plugin.register(router));
     return router;
+  }
+
+  @Bean
+  public ExamplesCatalog examplesCatalog(TelegramBot bot) {
+    ExamplesCatalog catalog = new ExamplesCatalog();
+    bot.setInlineHandler(new InlineCatalog(catalog, bot));
+    return catalog;
   }
 
   @Bean

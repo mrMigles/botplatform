@@ -39,7 +39,8 @@ public final class RuntimeTestSupport {
             10, new BotProperties.Http(Duration.ofSeconds(1), Duration.ofSeconds(1), 1000, false)),
         new BotProperties.Ha(false, "", Duration.ofSeconds(30), Duration.ofSeconds(10)),
         new BotProperties.Ai("", "", "", "openai", 3, 1000, Duration.ofSeconds(10),
-            Duration.ofMinutes(10), 10, 2));
+            Duration.ofMinutes(10), 10, 2),
+        new BotProperties.Web("http://localhost:8080", Duration.ofDays(30), Duration.ofMinutes(10), false));
   }
 
   /** Everything a runtime test needs, built around real in-memory stores. */

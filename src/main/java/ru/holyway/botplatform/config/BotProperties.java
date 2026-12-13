@@ -26,7 +26,8 @@ public record BotProperties(
     @DefaultValue Workers workers,
     @DefaultValue Scripts scripts,
     @DefaultValue Ha ha,
-    @DefaultValue Ai ai) {
+    @DefaultValue Ai ai,
+    @DefaultValue Web web) {
 
   public Set<Long> adminIds() {
     if (admins == null || admins.isBlank()) {
@@ -107,6 +108,24 @@ public record BotProperties(
 
     public boolean configured() {
       return !baseUrl.isBlank() && !model.isBlank();
+    }
+  }
+
+  /** Web script editor. */
+  public record Web(
+      /* Public base URL of this service, e.g. https://bot.example.com; empty disables /web. */
+      @DefaultValue("") String publicUrl,
+      @DefaultValue("30d") Duration sessionTtl,
+      @DefaultValue("10m") Duration loginTokenTtl,
+      /* Local development only: GET /dev-login creates a session for user 1 (memory storage). */
+      @DefaultValue("false") boolean devLogin) {
+
+    public boolean configured() {
+      return !publicUrl.isBlank();
+    }
+
+    public String baseUrl() {
+      return publicUrl.replaceAll("/+$", "");
     }
   }
 }

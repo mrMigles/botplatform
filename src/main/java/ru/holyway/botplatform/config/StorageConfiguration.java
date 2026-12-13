@@ -74,6 +74,11 @@ public class StorageConfiguration {
     return memory() ? new MemoryLeaseStore() : new MongoLeaseStore(mongo.getObject());
   }
 
+  @Bean
+  public ru.holyway.botplatform.storage.WebAuthStore webAuthStore() {
+    return memory() ? new MemoryWebAuthStore() : new MongoWebAuthStore(mongo.getObject());
+  }
+
   /** Null in memory mode. */
   @Bean
   public MigrationRunner migrationRunner(ScriptStore scripts, ChatKvStore kv,

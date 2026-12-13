@@ -16,7 +16,7 @@ public class HealthController {
     this.lifecycle = lifecycle;
   }
 
-  @GetMapping("/")
+  @GetMapping("/status")
   public Map<String, Object> status() {
     return Map.of("status", "UP", "instance", lifecycle.instance(),
         "role", lifecycle.isLeader() ? "leader" : "standby");

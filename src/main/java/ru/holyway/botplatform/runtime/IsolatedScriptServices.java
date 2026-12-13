@@ -17,9 +17,16 @@ public class IsolatedScriptServices implements ScriptServices {
   private final ChatKvStore kv = new MemoryChatKvStore();
   private final SecretStore secrets;
   private final int maxActions;
+  private final ScriptHttpClient http;
 
   public IsolatedScriptServices(SecretStore realSecrets, int maxActions) {
+    this(realSecrets, maxActions, null);
+  }
+
+  /** @param http real HTTP client for interactive playground runs, null to forbid HTTP */
+  public IsolatedScriptServices(SecretStore realSecrets, int maxActions, ScriptHttpClient http) {
     this.maxActions = maxActions;
+    this.http = http;
     MemorySecretStore local = new MemorySecretStore();
     this.secrets = new SecretStore() {
       @Override
@@ -52,6 +59,9 @@ public class IsolatedScriptServices implements ScriptServices {
 
   @Override
   public ScriptHttpClient http() {
+    if (http != null) {
+      return http;
+    }
     throw new IllegalStateException("Use the harness HTTP executor");
   }
 

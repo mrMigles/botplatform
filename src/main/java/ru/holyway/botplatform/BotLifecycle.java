@@ -91,6 +91,9 @@ public class BotLifecycle implements SmartLifecycle {
     }
     runtime.loadAll();
     housekeeping.scheduleWithFixedDelay(stats::flush, 30, 30, TimeUnit.SECONDS);
+    if (!properties.isMemoryStorage()) {
+      housekeeping.scheduleWithFixedDelay(this::syncScripts, 15, 15, TimeUnit.SECONDS);
+    }
     if (properties.telegram().configured()) {
       election.start();
     } else {
@@ -99,7 +102,16 @@ public class BotLifecycle implements SmartLifecycle {
     running = true;
   }
 
+  private void syncScripts() {
+    try {
+      runtime.sync();
+    } catch (Exception e) {
+      LOGGER.warn("Script sync failed: {}", e.getMessage());
+    }
+  }
+
   private synchronized void becomeLeader() {
+    syncScripts();
     try {
       TelegramBotsApi api = new TelegramBotsApi(DefaultBotSession.class);
       session = api.registerBot(bot);
