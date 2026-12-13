@@ -17,6 +17,7 @@ import ru.holyway.botplatform.runtime.ScriptRuntime;
 import ru.holyway.botplatform.scripting.ScriptServices;
 import ru.holyway.botplatform.scripting.engine.ScriptEngine;
 import ru.holyway.botplatform.scripting.engine.groovy.GroovyDslEngine;
+import ru.holyway.botplatform.scripting.engine.js.JsScriptEngine;
 import ru.holyway.botplatform.scripting.http.ScriptHttpClient;
 import ru.holyway.botplatform.stats.StatsCollector;
 import ru.holyway.botplatform.storage.ChatInfoStore;
@@ -75,6 +76,11 @@ public class BotConfiguration {
   @Bean
   public GroovyDslEngine groovyDslEngine() {
     return new GroovyDslEngine();
+  }
+
+  @Bean(destroyMethod = "close")
+  public JsScriptEngine jsScriptEngine(BotProperties properties) {
+    return new JsScriptEngine(properties);
   }
 
   @Bean
