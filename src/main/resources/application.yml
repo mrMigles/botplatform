@@ -2,6 +2,8 @@ server:
   address: 0.0.0.0
   port: ${PORT:8080}
 spring:
+  main:
+    banner-mode: off
   data:
     mongodb:
       database: ${DATABASE:localhost}
@@ -9,31 +11,37 @@ spring:
       host: ${MONGO_HOST:localhost}
       port: ${MONGO_PORT:8050}
       username: ${USERNAME:test}
-credential:
-  skype:
-    login: ${SKYPE_USER_NAME:}
-    password: ${SKYPE_PASSWORD:}
-  skype2:
-    login: ${SKYPE2_USER_NAME:}
-    password: ${SKYPE2_PASSWORD:}
-  telegram:
-    login: ${TELEGRAM_BOT_NAME:}
-    token: ${TELEGRAM_BOT_TOKEN:}
-  ai:
-    token: ${AI_TOKEN:token}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
 bot:
-  config:
-    datatype: ${DATATYPE:mongo}
-    silentPeriod: ${SILENTPERIOD:10}
-    threadCount: ${THREAD_COUNT:10}
-    queueSize: ${QUEUE_SIZE:100}
-proxy:
-  config:
-    host: ${PROXY_HOST:}
-    port: ${PROXY_PORT:}
-    user: ${PROXY_USER:}
-    pass: ${PROXY_PASS:}
-instaprovider:
-  url: ${INSTAPROVIDER_URL:https://instaprovider.now.sh}
-banner:
-  charset:
+  telegram:
+    username: ${TELEGRAM_BOT_NAME:}
+    token: ${TELEGRAM_BOT_TOKEN:}
+  storage: ${DATATYPE:mongo}
+  admins: ${BOT_ADMINS:}
+  secrets-key: ${SECRETS_KEY:}
+  workers:
+    threads: ${THREAD_COUNT:10}
+    queue-size: ${QUEUE_SIZE:100}
+  scripts:
+    max-per-chat: ${SCRIPTS_MAX_PER_CHAT:100}
+    js-timeout: ${SCRIPTS_JS_TIMEOUT:10s}
+    http:
+      deny-private-networks: ${SCRIPTS_HTTP_DENY_PRIVATE:false}
+  ha:
+    enabled: ${HA_ENABLED:true}
+    instance-id: ${INSTANCE_ID:}
+  ai:
+    base-url: ${AI_BASE_URL:}
+    api-key: ${AI_API_KEY:}
+    model: ${AI_MODEL:}
+    provider: ${AI_PROVIDER:openai}
+    user-cooldown: ${AI_USER_COOLDOWN:10m}
+    chat-daily-limit: ${AI_CHAT_DAILY_LIMIT:10}
+    max-concurrent: ${AI_MAX_CONCURRENT:2}

@@ -1,5 +1,6 @@
 package ru.holyway.botplatform.scripting;
 
+import org.telegram.telegrambots.meta.bots.AbsSender;
 import ru.holyway.botplatform.scripting.entity.ForwardScriptEntity;
 import ru.holyway.botplatform.scripting.entity.MessageScriptEntity;
 import ru.holyway.botplatform.scripting.entity.ReplyScriptEntity;
@@ -7,9 +8,12 @@ import ru.holyway.botplatform.scripting.entity.ReplyScriptEntity;
 import java.util.HashMap;
 import java.util.Map;
 
+/** State of a single script execution. Never shared between executions or threads. */
 public class ScriptContext {
 
-  private Map<String, String> contextMap = new HashMap<>();
+  private static final int DEFAULT_MAX_ACTIONS = 50;
+
+  private final Map<String, String> contextMap = new HashMap<>();
 
   public MessageScriptEntity message = new MessageScriptEntity();
 
@@ -21,6 +25,10 @@ public class ScriptContext {
 
   ForwardScriptEntity forward = new ForwardScriptEntity();
 
+  private ScriptServices services;
+
+  private int actions;
+
   public ScriptContext() {
   }
 
@@ -28,6 +36,51 @@ public class ScriptContext {
     this.message = message;
     this.telegram = telegram;
     this.script = script;
+  }
+
+  public ScriptContext withServices(ScriptServices services) {
+    this.services = services;
+    return this;
+  }
+
+  public ScriptServices services() {
+    if (services == null) {
+      throw new IllegalStateException("Script services are not available");
+    }
+    return services;
+  }
+
+  public boolean hasServices() {
+    return services != null;
+  }
+
+  /**
+   * Telegram API access for DSL actions. Every call counts as one action, so a script can not
+   * flood a chat (loops, retries) beyond the configured budget.
+   */
+  public AbsSender sender() {
+    int max = services != null ? services.maxActionsPerExecution() : DEFAULT_MAX_ACTIONS;
+    if (++actions > max) {
+      throw new ScriptLimitException("Превышен лимит действий за одно выполнение (" + max + ")");
+    }
+    return message.messageEntity.getSender();
+  }
+
+  /** Guards actions that target another chat (see {@link ScriptServices#checkChatAccess}). */
+  public void checkChatAccess(String targetChatId, boolean admin) {
+    String current = message.messageEntity.getChatId();
+    if (targetChatId == null || targetChatId.equals(current)) {
+      return;
+    }
+    long owner = script != null ? script.getOwner() : 0;
+    if (services == null) {
+      throw new SecurityException("Действия в других чатах недоступны");
+    }
+    services.checkChatAccess(current, owner, targetChatId, admin);
+  }
+
+  public int actionsUsed() {
+    return actions;
   }
 
   public String getContextValue(String key) {

@@ -1,218 +1,145 @@
 package ru.holyway.botplatform.telegram;
 
-import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
+import org.telegram.telegrambots.bots.DefaultBotOptions;
 import org.telegram.telegrambots.bots.TelegramLongPollingBot;
-import org.telegram.telegrambots.meta.TelegramBotsApi;
-import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
-import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.Message;
 import org.telegram.telegrambots.meta.api.objects.Update;
-import org.telegram.telegrambots.meta.api.objects.inlinequery.InlineQuery;
-import org.telegram.telegrambots.meta.bots.AbsSender;
-import org.telegram.telegrambots.updatesreceivers.DefaultBotSession;
-import ru.holyway.botplatform.core.Bot;
-import ru.holyway.botplatform.core.CommonHandler;
-import ru.holyway.botplatform.telegram.processor.MessagePostLoader;
-import ru.holyway.botplatform.telegram.processor.MessageProcessor;
+import ru.holyway.botplatform.config.BotProperties;
 
-import jakarta.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.LinkedBlockingDeque;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /**
- * Created by Sergey on 1/17/2017.
+ * Long polling bot. Updates are partitioned by chat id over a fixed set of worker threads:
+ * updates of one chat are processed strictly in order, different chats in parallel.
  */
-public class TelegramBot extends TelegramLongPollingBot implements Bot {
-
-  @Value("${credential.telegram.login}")
-  private String botName;
-
-  @Value("${credential.telegram.token}")
-  private String botToken;
-
-  @Autowired
-  private List<MessageProcessor> messageProcessors;
-
-  @Autowired
-  private List<MessagePostLoader> messagePostLoaders;
-
-  @Autowired
-  private CommonHandler commonMessageHandler;
-
-  private final List<BlockingQueue<Update>> queues;
-  private final List<Thread> consumers;
-  private final Integer threadCount;
-
-  private BlockingQueue<InlineQuery> inlineQueryBlockingQueue;
-  private Thread inlineQueryWorker;
+public class TelegramBot extends TelegramLongPollingBot {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(TelegramBot.class);
 
-//  public TelegramBot(DefaultBotOptions options) {
-//    super(options);
-//  }
+  private final String username;
+  private final List<BlockingQueue<Update>> queues = new ArrayList<>();
+  private final List<Thread> workers = new ArrayList<>();
+  private final ExecutorService inlineExecutor = Executors.newFixedThreadPool(2, r -> {
+    Thread t = new Thread(r, "tg-inline");
+    t.setDaemon(true);
+    return t;
+  });
+  private volatile UpdateHandler handler;
+  private volatile Consumer<Update> inlineHandler = u -> { };
+  private volatile boolean running = true;
 
-  public TelegramBot(final Integer threadCount, final Integer queueSize) {
-    queues = new ArrayList<>(threadCount);
-    consumers = new ArrayList<>(threadCount);
-
-    for (int i = 0; i < threadCount; i++) {
-      BlockingQueue<Update> queue = new LinkedBlockingDeque<>(queueSize);
+  public TelegramBot(BotProperties properties) {
+    super(new DefaultBotOptions(), properties.telegram().token());
+    this.username = properties.telegram().username();
+    int threads = Math.max(1, properties.workers().threads());
+    for (int i = 0; i < threads; i++) {
+      BlockingQueue<Update> queue = new LinkedBlockingQueue<>(properties.workers().queueSize());
       queues.add(queue);
-      Thread consumer = new Thread(new WorkerThread(queue, this));
-      consumers.add(consumer);
-      consumer.start();
+      Thread worker = new Thread(() -> work(queue), "tg-worker-" + i);
+      worker.setDaemon(true);
+      workers.add(worker);
+      worker.start();
     }
-    this.threadCount = threadCount;
-
-    inlineQueryBlockingQueue = new LinkedBlockingDeque<>(queueSize);
-    inlineQueryWorker = new Thread(new InlineWorker(this, inlineQueryBlockingQueue));
-    inlineQueryWorker.start();
   }
 
-  @PostConstruct
-  public void postConstruct() {
-    messagePostLoaders.forEach(messagePostLoader -> messagePostLoader.postRun(this));
+  public void setHandler(UpdateHandler handler) {
+    this.handler = handler;
+  }
+
+  public void setInlineHandler(Consumer<Update> inlineHandler) {
+    this.inlineHandler = inlineHandler;
   }
 
   @Override
   public void onUpdateReceived(Update update) {
-    Message message = update.hasChannelPost() ? update.getChannelPost() : update.getMessage();
-    if (message == null) {
-      if (update.hasCallbackQuery()) {
-        message = (Message) update.getCallbackQuery().getMessage();
-      } else if (update.hasInlineQuery()) {
+    if (update.hasInlineQuery()) {
+      inlineExecutor.execute(() -> {
         try {
-          inlineQueryBlockingQueue.put(update.getInlineQuery());
-        } catch (InterruptedException e) {
-          LOGGER.error("InterruptedException due to adding inline worker", e);
+          inlineHandler.accept(update);
+        } catch (Exception e) {
+          LOGGER.warn("Inline query failed: {}", e.getMessage());
         }
+      });
+      return;
+    }
+    Long chatId = chatId(update);
+    if (chatId == null) {
+      return;
+    }
+    BlockingQueue<Update> queue = queues.get(partition(chatId, queues.size()));
+    if (queue.remainingCapacity() < 10) {
+      LOGGER.warn("Worker queue for chat {} is almost full", chatId);
+    }
+    try {
+      queue.put(update); // back pressure on the polling thread instead of dropping updates
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  static Long chatId(Update update) {
+    Message message = update.hasChannelPost() ? update.getChannelPost() : update.getMessage();
+    if (message != null) {
+      return message.getChatId();
+    }
+    if (update.hasCallbackQuery() && update.getCallbackQuery().getMessage() != null) {
+      return update.getCallbackQuery().getMessage().getChatId();
+    }
+    return null;
+  }
+
+  static int partition(long chatId, int partitions) {
+    return Math.floorMod(Long.hashCode(chatId), partitions);
+  }
+
+  private void work(BlockingQueue<Update> queue) {
+    while (running) {
+      try {
+        Update update = queue.take();
+        UpdateHandler current = handler;
+        if (current != null) {
+          current.handle(update, this);
+        }
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
         return;
-      } else {
-        return;
+      } catch (Throwable e) {
+        LOGGER.error("Error while processing update", e);
       }
     }
-    int partition = partition(message.getChatId().toString(), threadCount);
+  }
+
+  /** Updates waiting in each partition, for monitoring. */
+  public int[] queueDepths() {
+    return queues.stream().mapToInt(BlockingQueue::size).toArray();
+  }
+
+  public int workerCount() {
+    return workers.size();
+  }
+
+  public void shutdown() {
+    running = false;
+    workers.forEach(Thread::interrupt);
+    inlineExecutor.shutdownNow();
     try {
-      if (queues.get(partition).remainingCapacity() < 10) {
-        LOGGER.error("Critical remaining capacity: " + message.getChatId());
-      }
-      queues.get(partition).put(update);
+      inlineExecutor.awaitTermination(2, TimeUnit.SECONDS);
     } catch (InterruptedException e) {
-      LOGGER.error("Interrupted while queuing update: ", e);
       Thread.currentThread().interrupt();
-    } catch (Throwable e) {
-      LOGGER.error("Error occurred during execution: ", e);
     }
   }
 
   @Override
   public String getBotUsername() {
-    return botName;
-  }
-
-  @Override
-  public String getBotToken() {
-    return botToken;
-  }
-
-  @Override
-  public void init() {
-    if (StringUtils.isNotEmpty(botName) && StringUtils.isNotEmpty(botToken)) {
-      try {
-        TelegramBotsApi telegramBotsApi = new TelegramBotsApi(DefaultBotSession.class);
-        telegramBotsApi.registerBot(this);
-      } catch (Exception e) {
-        LOGGER.error("Error occurred during execution: ", e);
-      }
-    }
-  }
-
-  @Override
-  public void destroy() {
-
-  }
-
-  @Override
-  public void sendMessage(String text, String chatId) {
-    try {
-      SendMessage sendMessage = new SendMessage();
-      sendMessage.setText(text);
-      sendMessage.setChatId(chatId);
-      execute(sendMessage);
-    } catch (Exception e) {
-      LOGGER.error("Error occurred during execution: ", e);
-    }
-  }
-
-  public int partition(String key, int numPartitions) {
-    return Math.abs(key.hashCode() % numPartitions);
-  }
-
-  private class WorkerThread implements Runnable {
-
-    private final BlockingQueue<Update> queue;
-    private final AbsSender sender;
-
-    private WorkerThread(BlockingQueue<Update> queue, AbsSender sender) {
-      this.queue = queue;
-      this.sender = sender;
-    }
-
-    @Override
-    public void run() {
-      while (true) {
-        try {
-          // Dequeue a chat ID from the priority queue
-          Update update = queue.take();
-          onUpdateReceivedInternal(update);
-        } catch (InterruptedException e) {
-          LOGGER.error("Interrupt Error occurred during execution main: ", e);
-        } catch (Exception e) {
-          LOGGER.error("Error occurred during execution main: ", e);
-        }
-      }
-    }
-
-    private void onUpdateReceivedInternal(Update update) {
-      Message message = update.hasChannelPost() ? update.getChannelPost() : update.getMessage();
-
-      if (message != null) {
-        TelegramMessageEntity telegramMessageEntity = new TelegramMessageEntity(message, update.getCallbackQuery(), sender);
-        for (MessageProcessor messageProcessor : messageProcessors) {
-          try {
-            if (messageProcessor.isNeedToHandle(telegramMessageEntity)) {
-              messageProcessor.process(telegramMessageEntity);
-              break;
-            }
-          } catch (Throwable e) {
-            LOGGER.error("Error occurred during execution: ", e);
-          }
-        }
-        try {
-          commonMessageHandler.handleMessage(telegramMessageEntity);
-        } catch (Throwable e) {
-          LOGGER.error("Error occurred during execution: ", e);
-        }
-      } else if (update.hasCallbackQuery()) {
-        for (MessageProcessor messageProcessor : messageProcessors) {
-          CallbackQuery callbackQuery = update.getCallbackQuery();
-          try {
-            if (messageProcessor.isRegardingCallback(callbackQuery)) {
-              messageProcessor.processCallBack(callbackQuery, sender);
-              return;
-            }
-          } catch (Throwable e) {
-            LOGGER.error("Error occurred during execution: ", e);
-          }
-        }
-      }
-    }
+    return username;
   }
 }

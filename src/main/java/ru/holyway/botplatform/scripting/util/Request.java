@@ -1,79 +1,51 @@
 package ru.holyway.botplatform.scripting.util;
 
 import com.jayway.jsonpath.JsonPath;
-import org.apache.hc.client5.http.impl.classic.HttpClientBuilder;
-import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
-import org.apache.hc.client5.http.ssl.NoopHostnameVerifier;
-import org.apache.hc.client5.http.ssl.SSLConnectionSocketFactoryBuilder;
-import org.apache.hc.core5.ssl.SSLContexts;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
-import org.springframework.http.converter.StringHttpMessageConverter;
-import org.springframework.util.LinkedMultiValueMap;
-import org.springframework.util.MultiValueMap;
-import org.springframework.util.StringUtils;
-import org.springframework.web.client.RestClientException;
-import org.springframework.web.client.RestTemplate;
-import ru.holyway.botplatform.config.RequestFactory.HttpComponentsClientHttpRequestWithBodyFactory;
+import ru.holyway.botplatform.config.BotProperties;
 import ru.holyway.botplatform.scripting.ScriptContext;
+import ru.holyway.botplatform.scripting.http.ScriptHttpClient;
 import us.codecraft.xsoup.Xsoup;
 
-import javax.net.ssl.SSLContext;
 import java.io.UnsupportedEncodingException;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
+import java.util.StringJoiner;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class Request {
 
-  private static RestTemplate restTemplate;
-
   private static final Logger LOGGER = LoggerFactory.getLogger(Request.class);
 
-  static {
-    try {
-      SSLContext sslContext = SSLContexts.createDefault();
+  /** Used only when a script runs without platform services (unit tests). */
+  private static volatile ScriptHttpClient fallbackClient;
 
-      var connectionManager = PoolingHttpClientConnectionManagerBuilder.create()
-          .setSSLSocketFactory(SSLConnectionSocketFactoryBuilder.create()
-              .setSslContext(sslContext)
-              .setHostnameVerifier(NoopHostnameVerifier.INSTANCE)
-              .setTlsVersions("TLSv1.2", "TLSv1.3")
-              .build())
-          .build();
-
-      var httpClient = HttpClientBuilder.create()
-          .disableCookieManagement()
-          .useSystemProperties()
-          .setConnectionManager(connectionManager)
-          .build();
-
-      HttpComponentsClientHttpRequestWithBodyFactory factory =
-          new HttpComponentsClientHttpRequestWithBodyFactory();
-      factory.setHttpClient(httpClient);
-      factory.setConnectTimeout(5 * 60 * 1000);
-
-      restTemplate = new RestTemplate();
-      restTemplate.setRequestFactory(factory);
-      restTemplate.getMessageConverters().add(0,
-          new StringHttpMessageConverter(StandardCharsets.UTF_8));
-    } catch (Exception e) {
-      LOGGER.error("Failed to initialize Request RestTemplate", e);
-      restTemplate = new RestTemplate();
+  private static ScriptHttpClient client(ScriptContext ctx) {
+    if (ctx.hasServices()) {
+      return ctx.services().http();
     }
+    if (fallbackClient == null) {
+      synchronized (Request.class) {
+        if (fallbackClient == null) {
+          fallbackClient = new ScriptHttpClient(new BotProperties.Http(Duration.ofSeconds(10),
+              Duration.ofSeconds(30), 5_000_000, false));
+        }
+      }
+    }
+    return fallbackClient;
   }
 
   private Map<String, Object> params = new HashMap<>();
@@ -152,57 +124,51 @@ public class Request {
       final String url = this.url instanceof Function ? ((Function<ScriptContext, String>) this.url).apply(scriptContext) : String.valueOf(this.url);
       final String body = this.body instanceof Function ? ((Function<ScriptContext, String>) this.body).apply(scriptContext) : String.valueOf(this.body);
 
-      MultiValueMap<String, String> params = new LinkedMultiValueMap<>();
-      for (Map.Entry<String, Object> param : this.params.entrySet()) {
-        if (param.getValue() instanceof Function) {
-          params.add(param.getKey(), ((Function<ScriptContext, String>) param.getValue()).apply(scriptContext));
-        } else {
-          params.add(param.getKey(), String.valueOf(param.getValue()));
-        }
-      }
-
-      MultiValueMap<String, String> headers = new LinkedMultiValueMap<>();
-      for (Map.Entry<String, Object> header : this.headers.entrySet()) {
-        if (header.getValue() instanceof Function) {
-          headers.add(header.getKey(), ((Function<ScriptContext, String>) header.getValue()).apply(scriptContext));
-        } else {
-          headers.add(header.getKey(), String.valueOf(header.getValue()));
-        }
-      }
-
-      HttpEntity httpEntity;
-
-      if (!this.params.isEmpty()) {
-        headers.add("Content-Type", "application/x-www-form-urlencoded");
-      }
-      if (!StringUtils.hasText(body)) {
-        if (params == null || params.isEmpty()) {
-          httpEntity = new HttpEntity(headers);
-        } else {
-          httpEntity = new HttpEntity(params, headers);
-        }
-      } else {
-        httpEntity = new HttpEntity<>(body, headers);
-      }
-
-      String response = "";
-
       if (isLast && scriptContext.getContextValue("request") != null) {
-        response = scriptContext.getContextValue("request");
-      } else {
-        try {
-          response = restTemplate.exchange(url, method, httpEntity, String.class).getBody();
-        } catch (RestClientException e) {
-          LOGGER.error("failed response to {} with {} code", url, e.getMessage(), e);
-          throw new RuntimeException(e);
-        } catch (Exception e) {
-          LOGGER.error("failed response to {} with:", url, e);
-          throw new RuntimeException(e);
-        }
-        scriptContext.setContextValue("request", response);
+        return scriptContext.getContextValue("request");
       }
-      return response;
+
+      Map<String, String> headers = new LinkedHashMap<>();
+      for (Map.Entry<String, Object> header : this.headers.entrySet()) {
+        headers.put(header.getKey(), resolve(header.getValue(), scriptContext));
+      }
+
+      String payload = null;
+      if (body != null && !body.isBlank()) {
+        payload = body;
+      } else if (!this.params.isEmpty()) {
+        StringJoiner form = new StringJoiner("&");
+        for (Map.Entry<String, Object> param : this.params.entrySet()) {
+          form.add(URLEncoder.encode(param.getKey(), StandardCharsets.UTF_8) + "="
+              + URLEncoder.encode(String.valueOf(resolve(param.getValue(), scriptContext)),
+              StandardCharsets.UTF_8));
+        }
+        payload = form.toString();
+        headers.putIfAbsent("Content-Type", "application/x-www-form-urlencoded");
+      }
+
+      final ScriptHttpClient.HttpResult result;
+      try {
+        result = client(scriptContext).execute(method.name(), url, headers, payload);
+      } catch (Exception e) {
+        LOGGER.warn("Script request to {} failed: {}", url, e.getMessage());
+        throw new RuntimeException(e.getMessage(), e);
+      }
+      if (!result.ok()) {
+        String snippet = result.body().length() > 300 ? result.body().substring(0, 300) : result.body();
+        throw new RuntimeException(result.status() + " from " + url + ": " + snippet);
+      }
+      scriptContext.setContextValue("request", result.body());
+      return result.body();
     };
+  }
+
+  private static String resolve(Object value, ScriptContext ctx) {
+    if (value instanceof Function) {
+      Object resolved = ((Function<ScriptContext, Object>) value).apply(ctx);
+      return resolved == null ? null : String.valueOf(resolved);
+    }
+    return String.valueOf(value);
   }
 
   public TextJoiner asJson(Object jsonPath) {

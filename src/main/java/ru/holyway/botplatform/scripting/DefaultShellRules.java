@@ -1,7 +1,5 @@
 package ru.holyway.botplatform.scripting;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 import org.codehaus.groovy.ast.stmt.DoWhileStatement;
 import org.codehaus.groovy.ast.stmt.ForStatement;
 import org.codehaus.groovy.ast.stmt.Statement;
@@ -17,8 +15,10 @@ import java.util.List;
 import java.util.UUID;
 
 
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class DefaultShellRules {
+
+  private DefaultShellRules() {
+  }
 
   @SuppressWarnings("unchecked")
   public static final List<Class<? extends Statement>> statementsBlacklist =
@@ -48,7 +48,6 @@ public final class DefaultShellRules {
       UUID.class.getName(),
       Script.class.getName(),
       MessageScriptEntity.class.getName(),
-      ScriptContext.class.getName(),
       TelegramScriptEntity.class.getName(),
       ContextChatStorage.class.getName(),
       SecretChatStorage.class.getName(),
