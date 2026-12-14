@@ -655,8 +655,8 @@ async function showAiResult(result, mode) {
 // ------------------------------------------------------------------ boot & auth
 
 function showLogin() {
-  document.body.innerHTML = `<main class="auth-page"><div class="auth-card"><div class="logo">⚡</div>
-    <h1>Редактор скриптов</h1><p>Чтобы войти, отправьте команду <b>/web</b> боту в нужном чате — он пришлёт одноразовую ссылку. Вход сохраняется на 30 дней.</p></div></main>`;
+  document.body.innerHTML = `<main class="auth-card"><div class="logo">⚡</div>
+    <h1>Редактор скриптов</h1><p>Чтобы войти, отправьте команду <b>/web</b> боту в нужном чате — он пришлёт одноразовую ссылку. Вход сохраняется на 30 дней.</p></main>`;
   document.body.className = 'auth-page';
 }
 
