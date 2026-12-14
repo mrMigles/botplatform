@@ -14,7 +14,7 @@ public class NumberOperations extends AbstractNumber {
   private boolean isLong = true;
 
   private enum Operation {
-    ADDITION, SUBTRACT, DIVIDE, MULTIPLY, MOD
+    ADDITION, SUBTRACT, DIVIDE, MULTIPLY, MOD, POW, ROUND
   }
 
   public NumberOperations add(Number number) {
@@ -67,6 +67,30 @@ public class NumberOperations extends AbstractNumber {
     return this;
   }
 
+  /** Raises the current value to {@code number}, e.g. {@code .pow(2)} or {@code .pow(1/3)}. */
+  public NumberOperations pow(Number number) {
+    objectMap.add(new NumberOperation(Operation.POW, number));
+    return this;
+  }
+
+  public NumberOperations pow(Function<ScriptContext, ?> functionNumber) {
+    objectMap.add(new NumberOperation(Operation.POW, functionNumber));
+    return this;
+  }
+
+  /**
+   * Rounds to a step of {@code 1/precision}: {@code .round(100)} keeps two decimals,
+   * {@code .round(1)} rounds to an integer.
+   */
+  public NumberOperations round(Number precision) {
+    objectMap.add(new NumberOperation(Operation.ROUND, precision));
+    return this;
+  }
+
+  public NumberOperations round() {
+    return round(1);
+  }
+
   private NumberOperations onlyLong(boolean onlyLong) {
     this.isLong = onlyLong;
     return this;
@@ -96,9 +120,22 @@ public class NumberOperations extends AbstractNumber {
           case MOD:
             result %= opValue;
             break;
+          case POW:
+            result = Math.pow(result, opValue);
+            break;
+          case ROUND:
+            double step = opValue == null || opValue == 0 ? 1 : opValue;
+            result = Math.round(result * step) / step;
+            break;
         }
       }
-      return isLong ? result.longValue() : result;
+      // number(...) used to print whole values as "1000.0": the old ternary promoted the long
+      // back to double. Whole results are integers now; fractions are never truncated.
+      if (isLong && !result.isInfinite() && !result.isNaN() && result == Math.rint(result)
+          && Math.abs(result) < 9.0e15) {
+        return result.longValue();
+      }
+      return result;
     };
   }
 
@@ -114,6 +151,15 @@ public class NumberOperations extends AbstractNumber {
     return new NumberOperations().add(stringFunction);
   }
 
+  /** Fractional number: like {@code number(...)} but keeps decimals ({@code numberd("2.5")}). */
+  public static NumberOperations numberd(Number number) {
+    return new NumberOperations().onlyLong(false).add(number);
+  }
+
+  public static NumberOperations numberd(Function<ScriptContext, Object> stringFunction) {
+    return new NumberOperations().onlyLong(false).add(stringFunction);
+  }
+
 
   public NumberOperations asDouble() {
     return number(scriptContext -> String.valueOf(value().apply(scriptContext).doubleValue()))
@@ -126,6 +172,27 @@ public class NumberOperations extends AbstractNumber {
 
   public Function<ScriptContext, Long> longValue() {
     return scriptContext -> asLong().apply(scriptContext).longValue();
+  }
+
+  private static final java.util.regex.Pattern NUMBER_IN_TEXT =
+      java.util.regex.Pattern.compile("-?\\d+(?:[.,]\\d+)?");
+
+  /** Parses "42", "4.2", or a number inside text such as "12 990 ₸" or "цена: 4,5". */
+  static Double parse(String text) {
+    String trimmed = text.trim();
+    if (trimmed.isEmpty()) {
+      return 0D;
+    }
+    try {
+      return Double.parseDouble(trimmed);
+    } catch (NumberFormatException e) {
+      String compact = trimmed.replaceAll("(?<=\\d)[\\s\\u00a0\\u202f](?=\\d)", "");
+      java.util.regex.Matcher m = NUMBER_IN_TEXT.matcher(compact);
+      if (m.find()) {
+        return Double.parseDouble(m.group().replace(',', '.'));
+      }
+      throw e;
+    }
   }
 
   private static class NumberOperation {
@@ -151,7 +218,8 @@ public class NumberOperations extends AbstractNumber {
       if (value != null) {
         return Double.parseDouble(value.toString());
       } else if (functionValue != null) {
-        return Double.parseDouble(functionValue.apply(scriptContext) != null && !functionValue.apply(scriptContext).toString().equals("") ? functionValue.apply(scriptContext).toString() : "0");
+        Object raw = functionValue.apply(scriptContext);
+        return parse(raw == null ? "" : raw.toString());
       }
       return null;
     }

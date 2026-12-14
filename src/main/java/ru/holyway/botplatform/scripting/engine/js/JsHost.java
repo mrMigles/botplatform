@@ -355,6 +355,15 @@ public final class JsHost {
   }
 
   @HostAccess.Export
+  public String cssAttr(String html, String css, String attribute) {
+    Element element = Jsoup.parse(html).selectFirst(css);
+    if (element == null || !element.hasAttr(attribute)) {
+      return null;
+    }
+    return element.attr(attribute);
+  }
+
+  @HostAccess.Export
   public String xpath(String html, String expression) {
     List<Element> nodes = Xsoup.compile(expression).evaluate(Jsoup.parse(html)).getElements();
     return nodes == null || nodes.isEmpty() ? null : nodes.get(0).text();

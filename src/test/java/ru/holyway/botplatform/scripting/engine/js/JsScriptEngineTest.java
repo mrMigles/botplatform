@@ -41,7 +41,7 @@ public class JsScriptEngineTest {
         new BotProperties.Ha(false, "", Duration.ofSeconds(30), Duration.ofSeconds(10)),
         new BotProperties.Ai("", "", "", "openai", 3, true, 1000, Duration.ofSeconds(10),
             Duration.ofMinutes(10), 10, 2),
-        new BotProperties.Web("http://localhost:8080", Duration.ofDays(30), Duration.ofMinutes(10), false));
+        new BotProperties.Web("http://localhost:8080", Duration.ofDays(30), Duration.ofMinutes(10), false, true));
   }
 
   @AfterAll
@@ -109,6 +109,20 @@ public class JsScriptEngineTest {
     JsCompiledScript script = compile("on.text(/^roll (\\d+)$/i, m => m.reply('n=' + m.match[1]))");
     run(script, message("roll 20"));
     assertEquals("n=20", gateway.actions().get(0).text());
+  }
+
+  @Test
+  void wordBoundariesWorkForCyrillic() throws Exception {
+    JsCompiledScript script = compile(
+        "on.text(/\\bкот(ик)?\\b/i, m => m.reply('кот:' + m.match[0])); "
+            + "on.text(/^(привет|hello)\\b/i, m => m.reply('hi')); "
+            + "on.text(/[\\b]x/, m => m.reply('backspace class untouched'))");
+    run(script, message("у меня Котик спит"));
+    assertEquals(HandleResult.SKIPPED, run(script, message("котлета")));
+    run(script, message("Привет всем"));
+    assertEquals(HandleResult.SKIPPED, run(script, message("приветик")));
+    assertEquals(List.of("кот:Котик", "hi"), gateway.actions().stream()
+        .map(RecordingChatGateway.Action::text).toList());
   }
 
   @Test

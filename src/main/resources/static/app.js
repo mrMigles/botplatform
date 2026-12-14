@@ -14,6 +14,7 @@ const STATUS = {
 const SYMBOLS = ['(', ')', '{', '}', '[', ']', '=>', '.', "'", '`', ';', ':', '=', '/', '$', '!'];
 
 const state = {
+  full: localStorage.getItem('bp.full') === '1',
   me: null, chatId: null, scripts: [], current: null, dirty: false, examples: null,
   validateTimer: null, validation: null, resetPlayground: false, view: 'list', docsLoaded: false,
 };
@@ -201,6 +202,8 @@ function subTriggers(s) {
 function renderList() {
   const query = $('search').value.trim().toLowerCase();
   const list = $('scriptList');
+  list.classList.toggle('full', state.full);
+  $('fullView').setAttribute('aria-pressed', String(state.full));
   const filtered = state.scripts.filter(s => !query || [s.title, s.name, s.feature, s.source, s.id]
     .some(v => (v || '').toLowerCase().includes(query)));
   if (!filtered.length) {
@@ -219,7 +222,7 @@ function renderList() {
     ${groups.get(key).map(s => `
       <button class="script-item${state.current?.id === s.id ? ' active' : ''}" data-id="${esc(s.id)}" type="button">
         <span class="dot ${STATUS[s.status]?.[0] || ''}"></span>
-        <span class="name">${esc(s.title)}${subTriggers(s) ? `<span class="sub">${esc(subTriggers(s))}</span>` : ''}</span>
+        <span class="name">${esc(s.title)}${(state.full ? (s.triggers || []).join(', ') : subTriggers(s)) ? `<span class="sub">🎯 ${esc(state.full ? (s.triggers || []).join(', ') : subTriggers(s))}</span>` : ''}${state.full ? `<span class="preview">${esc((s.source || '').trim().slice(0, 300))}</span>` : ''}</span>
         <span class="meta"><span class="badge ${esc(s.engine)}">${s.engine === 'js' ? 'JS' : 'v1'}</span>
           ${s.executions ? ` ⚡${s.executions}` : ''}${s.errors ? ` ❗${s.errors}` : ''}${s.legacyUnsafe ? ' ⚠️' : ''}</span>
       </button>`).join('')}`).join('');
@@ -662,7 +665,7 @@ async function showAiResult(result, mode) {
 
 function showLogin() {
   document.body.innerHTML = `<main class="auth-card"><div class="logo">⚡</div>
-    <h1>Редактор скриптов</h1><p>Чтобы войти, отправьте команду <b>/web</b> боту в нужном чате — он пришлёт одноразовую ссылку. Вход сохраняется на 30 дней.</p></main>`;
+    <h1>Редактор скриптов</h1><p>Чтобы войти, нажмите <b>🛠 Редактор</b> под <b>/list</b> в чате или отправьте <b>/web</b> — редактор откроется уже с входом через Telegram. Вход сохраняется на 30 дней.</p></main>`;
   document.body.className = 'auth-page';
 }
 
@@ -721,6 +724,11 @@ async function boot() {
 
 // ------------------------------------------------------------------ events
 
+$('fullView').addEventListener('click', () => {
+  state.full = !state.full;
+  localStorage.setItem('bp.full', state.full ? '1' : '');
+  renderList();
+});
 $('chatSelect').addEventListener('change', e => switchChat(e.target.value).catch(handleError));
 $('search').addEventListener('input', renderList);
 $('scriptList').addEventListener('click', e => {

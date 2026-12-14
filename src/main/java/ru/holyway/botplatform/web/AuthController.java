@@ -13,7 +13,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import ru.holyway.botplatform.telegram.ui.Html;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+
 import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -26,10 +31,48 @@ public class AuthController {
 
   private final WebAuthService auth;
   private final boolean devLogin;
+  private final TelegramLoginVerifier telegram;
+  /** Signatures already exchanged for a session: a login URL works once. */
+  private final Cache<String, Boolean> usedSignatures = Caffeine.newBuilder()
+      .expireAfterWrite(Duration.ofHours(2)).maximumSize(100_000).build();
 
-  public AuthController(WebAuthService auth, WebSettings settings) {
+  public AuthController(WebAuthService auth, WebSettings settings,
+                        TelegramLoginVerifier telegram) {
     this.auth = auth;
     this.devLogin = settings.devLogin();
+    this.telegram = telegram;
+  }
+
+  /**
+   * Target of the "🛠 Редактор" login buttons: Telegram appends the signed user data, so the
+   * tap opens the editor signed in, on the requested chat and script.
+   */
+  @GetMapping(value = "/tg-login", produces = MediaType.TEXT_HTML_VALUE)
+  public ResponseEntity<String> telegramLogin(@RequestParam Map<String, String> params,
+                                              HttpServletRequest request) {
+    String chat = params.get("chat");
+    String script = params.get("script");
+    String redirect = chat == null ? null : "chat=" + chat + (script == null ? "" : "&script=" + script);
+    String current = WebSecurityFilter.cookie(request, WebAuthService.COOKIE);
+    Optional<TelegramLoginVerifier.TelegramUser> user = telegram.verify(params, Instant.now());
+    if (user.isEmpty()) {
+      return ResponseEntity.status(HttpStatus.FORBIDDEN).contentType(MediaType.TEXT_HTML)
+          .body(page("Вход не подтверждён", "Telegram не подтвердил вход или кнопка устарела. "
+              + "Нажмите «🛠 Редактор» в чате ещё раз или отправьте <b>/web</b>.", null));
+    }
+    long userId = user.get().id();
+    boolean reused = usedSignatures.asMap().putIfAbsent(params.get("hash"), true) != null;
+    if (reused && auth.resolve(current).map(s -> s.userId() != userId).orElse(true)) {
+      return ResponseEntity.status(HttpStatus.GONE).contentType(MediaType.TEXT_HTML)
+          .body(page("Ссылка уже использована", "Нажмите «🛠 Редактор» в чате ещё раз.", null));
+    }
+    String name = user.get().firstName() != null ? user.get().firstName()
+        : user.get().username() != null ? user.get().username() : String.valueOf(userId);
+    String chatId = chat != null && chat.matches("-?\\d{1,20}") ? chat : null;
+    String session = auth.loginTelegram(userId, name, chatId, current);
+    return ResponseEntity.status(HttpStatus.SEE_OTHER)
+        .header(HttpHeaders.SET_COOKIE, cookie(session, auth.sessionTtl(), request))
+        .header(HttpHeaders.LOCATION, location(redirect)).build();
   }
 
   @GetMapping(value = "/auth", produces = MediaType.TEXT_HTML_VALUE)
@@ -105,6 +148,7 @@ public class AuthController {
         + "<title>" + Html.escape(title) + "</title><link rel=\"stylesheet\" href=\"/app.css\">"
         + "</head><body class=\"auth-page\"><main class=\"auth-card\">"
         + "<div class=\"logo\">⚡</div><h1>" + Html.escape(title) + "</h1><p>" + text + "</p>"
-        + form + "</main></body></html>";
+        + form + "</main>" + (token == null ? "" : "<script src=\"/auth.js\"></script>")
+        + "</body></html>";
   }
 }

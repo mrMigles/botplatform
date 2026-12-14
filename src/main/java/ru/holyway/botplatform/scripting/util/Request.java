@@ -214,6 +214,23 @@ public class Request {
     });
   }
 
+  /** Attribute of the first element matching {@code xpath}, e.g. {@code ("//meta[@property='og:title']", "content")}. */
+  public TextJoiner asXPath(String xpath, String attribute) {
+    return TextJoiner.text(scriptContext -> {
+      final String response = performRequest().apply(scriptContext);
+      List<Element> nodes = Xsoup.compile(xpath).evaluate(Jsoup.parse(response)).getElements();
+      if (nodes != null && !nodes.isEmpty()) {
+        String value = nodes.get(0).attr(attribute);
+        return value.isEmpty() ? null : value;
+      }
+      return null;
+    });
+  }
+
+  public TextJoiner asXpath(String xpath, String attribute) {
+    return asXPath(xpath, attribute);
+  }
+
   public TextJoiner asString() {
     return TextJoiner.text(scriptContext -> performRequest().apply(scriptContext));
   }

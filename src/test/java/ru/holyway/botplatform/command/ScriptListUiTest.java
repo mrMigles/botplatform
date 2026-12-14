@@ -115,6 +115,24 @@ class ScriptListUiTest {
   }
 
   @Test
+  void fullViewShowsCompleteDescriptionAndCode() throws Exception {
+    h.create("script().when(message.text.cic(\"tiktok.com/very/long/path/that/is/cut\"))"
+        + ".then(message.reply(\"ok\"))", OWNER, null);
+    h.say(OWNER, "/list");
+    assertTrue(CommandHarness.labels(h.lastSent().getReplyMarkup()).contains("📖 Полностью"));
+    h.press(OWNER, FIRST_ID, "bp:v");
+    String text = h.lastEdit().getText();
+    assertTrue(text.contains("<pre>script().when(message.text.cic"), text);
+    assertTrue(text.contains("содержит"), text);
+    assertTrue(CommandHarness.labels(h.lastEdit().getReplyMarkup()).contains("📋 Кратко"));
+    // paging keeps the mode
+    h.press(OWNER, FIRST_ID, "bp:l:0");
+    assertTrue(h.lastEdit().getText().contains("<pre>"));
+    h.press(OWNER, FIRST_ID, "bp:v");
+    assertTrue(!h.lastEdit().getText().contains("<pre>"));
+  }
+
+  @Test
   void queryFiltersAndSticksToTheListMessage() throws Exception {
     make(3);
     LoadedScript target = h.create("script().when(message.text.eq(\"banana\")).then(nothing())",
@@ -123,7 +141,7 @@ class ScriptListUiTest {
     SendMessage m = h.lastSent();
     assertTrue(m.getText().contains("🔎 «banana»: 1 найдено"), m.getText());
     List<String> data = CommandHarness.callbackData(m.getReplyMarkup());
-    assertEquals(List.of("bp:s:" + target.record().id(), "bp:x"), data);
+    assertEquals(List.of("bp:s:" + target.record().id(), "bp:v", "bp:x"), data);
 
     // pager callbacks of that message keep the filter
     h.press(OWNER, FIRST_ID, "bp:l:0");

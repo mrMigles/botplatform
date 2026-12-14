@@ -154,7 +154,7 @@ public class ScriptViews {
         .button("⚠️ Ошибки", "bp:e:" + id)
         .row();
     if (webEnabled) {
-      keyboard.button("🛠 Открыть в редакторе", "bp:web:s:" + id).row();
+      keyboard.editor("🛠 Открыть в редакторе", s.record().chatId(), id).row();
     }
     if (backToList) {
       keyboard.button("« К списку", "bp:l:0");

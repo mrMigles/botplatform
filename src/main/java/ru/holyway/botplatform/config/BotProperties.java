@@ -120,7 +120,9 @@ public record BotProperties(
       @DefaultValue("30d") Duration sessionTtl,
       @DefaultValue("10m") Duration loginTokenTtl,
       /* Local development only: GET /dev-login creates a session for user 1 (memory storage). */
-      @DefaultValue("false") boolean devLogin) {
+      @DefaultValue("false") boolean devLogin,
+      /* "Open editor" buttons as Telegram login buttons; needs /setdomain in @BotFather. */
+      @DefaultValue("true") boolean telegramLogin) {
 
     public boolean configured() {
       return !publicUrl.isBlank();

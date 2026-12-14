@@ -71,6 +71,29 @@ public class PermissionService {
     });
   }
 
+  /** Title and type of a chat as Telegram reports them now (cached for an hour). */
+  public record ChatSummary(String title, String type) {
+  }
+
+  private final Cache<String, java.util.Optional<ChatSummary>> chatSummaries = Caffeine.newBuilder()
+      .expireAfterWrite(Duration.ofHours(1)).maximumSize(10_000).build();
+
+  public java.util.Optional<ChatSummary> chatSummary(String chatId) {
+    return chatSummaries.get(chatId, id -> {
+      try {
+        var chat = sender.get().execute(
+            org.telegram.telegrambots.meta.api.methods.groupadministration.GetChat.builder()
+                .chatId(id).build());
+        String title = chat.getTitle() != null ? chat.getTitle()
+            : java.util.stream.Stream.of(chat.getFirstName(), chat.getLastName())
+                .filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.joining(" "));
+        return java.util.Optional.of(new ChatSummary(title, chat.getType()));
+      } catch (Exception e) {
+        return java.util.Optional.empty();
+      }
+    });
+  }
+
   public void invalidate(String chatId) {
     chatAdmins.invalidate(chatId);
   }
