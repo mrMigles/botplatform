@@ -1,6 +1,5 @@
 package ru.holyway.botplatform.scripting;
 
-import org.jetbrains.annotations.NotNull;
 
 import java.util.Objects;
 import java.util.Random;
@@ -151,7 +150,7 @@ public class Script implements Comparable<Script> {
   }
 
   @Override
-  public int compareTo(@NotNull Script script) {
+  public int compareTo(Script script) {
     return Integer.compare(this.order, script.order);
   }
 }

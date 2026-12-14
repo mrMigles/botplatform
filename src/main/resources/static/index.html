@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#1a1a19">
+  <title>Скрипты бота</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233987e5'/%3E%3Ctext x='16' y='22' font-size='18' text-anchor='middle' fill='white'%3E%E2%9A%A1%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="topbar">
+    <div class="brand"><div class="logo">⚡</div><span class="label">Скрипты</span></div>
+    <select class="input chat-select" id="chatSelect" aria-label="Чат"></select>
+    <div class="spacer"></div>
+    <button class="btn btn-ghost hide-mobile" id="examplesTop" type="button">📚 Примеры</button>
+    <button class="user-chip btn btn-ghost" id="userMenu" type="button">
+      <span class="avatar" id="avatar">?</span><span class="name" id="userName"></span>
+    </button>
+  </header>
+
+  <div class="workspace" id="workspace" data-view="list">
+    <aside class="sidebar" aria-label="Скрипты чата">
+      <div class="sidebar-head">
+        <div class="sidebar-actions">
+          <button class="btn btn-primary" id="newScript" type="button">＋ Новый</button>
+          <button class="btn" id="openExamples" type="button">📚 Примеры</button>
+        </div>
+        <button class="btn btn-ai hidden" id="aiCreate" type="button">🧠 Создать фичу с ИИ</button>
+        <div class="search"><input class="input" id="search" type="search" placeholder="Поиск по скриптам" autocomplete="off"></div>
+      </div>
+      <div class="script-list" id="scriptList"></div>
+    </aside>
+
+    <section class="editor-area" aria-label="Редактор">
+      <div class="editor-head">
+        <input class="input title-input" id="scriptName" placeholder="Название скрипта" maxlength="80" autocomplete="off">
+        <input class="input feature-input" id="scriptFeature" placeholder="Фича (группа)" maxlength="60" list="featureList" autocomplete="off">
+        <datalist id="featureList"></datalist>
+        <div class="segmented" id="engineSwitch" role="radiogroup" aria-label="Язык">
+          <button type="button" data-engine="js" class="active">JS<span class="hide-mobile"> v2</span></button>
+          <button type="button" data-engine="groovy">Groovy<span class="hide-mobile"> v1</span></button>
+        </div>
+        <span class="status-pill" id="statusPill"><span class="dot" id="statusDot"></span><span id="statusText">новый</span></span>
+        <button class="btn hide-mobile" id="runBtn" type="button" title="Ctrl+Enter">▶ Тест</button>
+        <button class="btn btn-primary" id="saveBtn" type="button" title="Ctrl+S" aria-label="Сохранить">💾<span class="label"> Сохранить</span></button>
+        <button class="btn btn-icon" id="moreBtn" type="button" aria-label="Ещё">⋯</button>
+      </div>
+      <div class="diag" id="diag"><span class="msg">Начните писать код — проверка идёт на лету</span></div>
+      <div class="code-scroll" id="editor"></div>
+      <div class="accessory" id="accessory" aria-label="Символы и подсказки"></div>
+    </section>
+
+    <aside class="panel" aria-label="Тест и справка">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="test" type="button">🧪 Тест-чат</button>
+        <button class="tab" data-tab="errors" type="button">⚠️ Ошибки</button>
+        <button class="tab" data-tab="docs" type="button">📖 Справка</button>
+      </div>
+      <div class="tab-body" id="tab-test">
+        <div class="chat">
+          <div class="chat-log" id="chatLog"></div>
+          <div class="store-view hidden" id="storeView"></div>
+          <div class="chat-tools">
+            <button class="btn" id="sendSchedule" type="button">⏰ Расписание</button>
+            <button class="btn" id="sendSticker" type="button">🎨 Стикер</button>
+            <button class="btn" id="sendDice" type="button">🎯 Дартс</button>
+            <button class="btn" id="sendJoin" type="button">👋 Вход</button>
+            <button class="btn" id="resetChat" type="button">🧹 Сброс</button>
+          </div>
+          <form class="chat-input" id="chatForm" autocomplete="off">
+            <input class="input" id="chatText" placeholder="Сообщение в тестовый чат…" enterkeyhint="send">
+            <button class="btn btn-primary" type="submit">➤</button>
+          </form>
+        </div>
+      </div>
+      <div class="tab-body hidden" id="tab-errors"></div>
+      <div class="tab-body hidden" id="tab-docs"><div class="docs" id="docs"></div></div>
+    </aside>
+  </div>
+
+  <nav class="mobile-nav" id="mobileNav">
+    <button type="button" data-view="list" class="active"><span class="icon">📜</span>Скрипты</button>
+    <button type="button" data-view="code"><span class="icon">✏️</span>Код</button>
+    <button type="button" data-view="test"><span class="icon">🧪</span>Тест</button>
+    <button type="button" data-view="docs"><span class="icon">📖</span>Справка</button>
+  </nav>
+</div>
+<div class="toasts" id="toasts"></div>
+</body>
+</html>

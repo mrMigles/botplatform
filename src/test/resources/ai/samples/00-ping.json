@@ -1,0 +1,1 @@
+{"feature":"Пинг","summary":"/ping","scripts":[{"name":"ping","code":"on.command(\"ping\", m => m.reply(\"pong\"))"}],"tests":[{"name":"ping","event":{"type":"message","text":"/ping"},"expect":{"actions":[{"type":"send","text_contains":"pong"}]}},{"name":"ignore","event":{"type":"message","text":"hi"},"expect":{"handled":false}}]}

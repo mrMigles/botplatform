@@ -1,14 +1,59 @@
-# Pakhom Bot
-https://t.me/pakhom_bot
+# Pakhom Bot — скриптовая платформа для Telegram
 
-Crazy multifunctional bot for telegram.
+Бот, в который любую фичу можно добавить прямо из чата — без деплоя. Фичи — это небольшие
+скрипты: они реагируют на сообщения, кнопки, стикеры и расписание, отвечают, удаляют,
+ходят в HTTP API и хранят данные.
 
+## Как добавить фичу
+- **Попросить ИИ:** `/ai отвечай на «привет» стикером и считай приветствия`. Агент пишет
+  скрипт, прогоняет свои тесты на фейковом чате, исправляет ошибки и устанавливает фичу.
+  Её можно откатить кнопкой или доработать ответом `/ai …` на карточку фичи.
+- **В веб-редакторе:** `/web` присылает одноразовую ссылку на мини-IDE: подсветка,
+  автодополнение, проверка на лету, тест-чат, примеры, все скрипты чата. Работает и на телефоне.
+- **Вручную:** `/js код` (JavaScript, v2) или `script().when(...).then(...)` (Groovy DSL, v1).
 
-This bot has a lot of features:
-* Meme generation: you can send photo and text and bot will generate meme for it
-* Scripting: a very heavy and multifunctional engine which allows you to write your custom scenarios (scripts) for bot's behaviour in the chat in real time and without rebuild. 
-For example you can write script to remove all messages with word `F*ck` in the chat, or you can ask bot to call some REST API and post message with result to the chat. Use command `/help` for more information. 
-* Instagram/Youtube/Twitter posting to chat according on subscriptions
-* Some another minor features like random meme generation and notifying all participants in the chat by @all.
+```js
+on.command('usd', m => {
+  const r = http.get('https://open.er-api.com/v6/latest/USD')
+  m.reply(`1 $ = ${r.json().rates.RUB} ₽`)
+})
+```
 
-I didn't try to write beautiful code so... it looks like a shit :)
+Справка в боте: `/help`, `/js_help`, `/script`. Управление: `/list` (поиск, группы по фичам,
+вкл/выкл, удаление), `/logs`, `/put "NAME" "value"` (секреты), `/stats` (для админов).
+
+## Безопасность
+- **v2:** GraalJS-песочница — без Java, файлов, процессов и окружения. Лимиты по
+  инструкциям, времени, длине строк, памяти и числу действий за событие.
+- **v1:** строгий allow-list Groovy DSL. Старый deny-list обходился (`"cmd".execute()`,
+  `@ASTTest`, `.class.classLoader`). Сохранённые скрипты, которые проходят только старый
+  валидатор, продолжают работать, но помечены ⚠️ для ревью.
+- **Веб:**
+  - вход по одноразовому токену из Telegram (TTL 10 минут, тратится только POST'ом);
+  - HttpOnly-кука SameSite=Lax на 30 дней;
+  - в БД хранятся только SHA-256 хеши токенов и сессий;
+  - CSRF-заголовок и проверка Origin, строгий CSP;
+  - права проверяются по членству в чате.
+- Секреты шифруются AES-GCM, если задан `SECRETS_KEY`. `/get` показывает только маски.
+
+## Запуск
+| Переменная | Назначение |
+|---|---|
+| `TELEGRAM_BOT_NAME`, `TELEGRAM_BOT_TOKEN` | бот |
+| `MONGO_HOST`, `MONGO_PORT`, `DATABASE`, `USERNAME`, `PASSWORD` | MongoDB |
+| `DATATYPE=memory` | без БД (локально) |
+| `BOT_ADMINS` | ID админов бота через запятую (`/stats`, доступ ко всем чатам в вебе) |
+| `BOT_WEB_URL` | публичный https-адрес для веб-редактора |
+| `SECRETS_KEY` | ключ шифрования секретов |
+| `AI_PROVIDER` (`openai`/`anthropic`), `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` | ИИ-агент |
+| `AI_USER_COOLDOWN` (2m), `AI_CHAT_DAILY_LIMIT` (50), `AI_MAX_CONCURRENT` (10) | троттлинг ИИ; автоисправление в вебе не ждёт кулдаун |
+| `AI_JSON_MODE` (true) | `response_format: json_object` для OpenAI-совместимых API |
+| `HA_ENABLED`, `INSTANCE_ID` | несколько инстансов: Telegram опрашивает только лидер (lease в Mongo) |
+
+ИИ через OpenRouter: `AI_BASE_URL=https://openrouter.ai/api/v1`, `AI_MODEL=anthropic/claude-haiku-5.5`
+(дёшево и аккуратно следует формату) или `deepseek/deepseek-v4.1-flash` (самый дешёвый).
+
+Сборка: `./mvnw verify`. Образ: `docker build .`. Health check: `GET /status`.
+
+Данные из старого документа `jSettings` при первом старте переносятся в отдельные коллекции.
+Миграция идемпотентна, исходный документ не меняется.

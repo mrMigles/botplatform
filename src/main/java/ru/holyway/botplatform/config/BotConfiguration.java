@@ -1,199 +1,148 @@
 package ru.holyway.botplatform.config;
 
-import org.apache.commons.lang3.StringUtils;
-import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
-import org.apache.hc.client5.http.impl.classic.HttpClients;
-import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
-import org.apache.hc.client5.http.ssl.SSLConnectionSocketFactoryBuilder;
-import org.apache.hc.core5.ssl.SSLContexts;
-import org.apache.hc.core5.ssl.TrustStrategy;
-import org.jetbrains.annotations.NotNull;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Primary;
-import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
-import org.springframework.retry.backoff.FixedBackOffPolicy;
-import org.springframework.retry.policy.SimpleRetryPolicy;
-import org.springframework.retry.support.RetryTemplate;
 import org.springframework.scheduling.TaskScheduler;
-import org.springframework.scheduling.concurrent.ConcurrentTaskScheduler;
-import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
-import org.springframework.web.client.RestTemplate;
-import org.springframework.web.util.DefaultUriBuilderFactory;
-import ru.holyway.botplatform.core.Bot;
-import ru.holyway.botplatform.core.CommonHandler;
-import ru.holyway.botplatform.core.CommonMessageHandler;
-import ru.holyway.botplatform.core.Context;
-import ru.holyway.botplatform.core.data.DataHelper;
-import ru.holyway.botplatform.core.data.MemoryDataHelper;
-import ru.holyway.botplatform.core.data.MongoDataHelper;
-import ru.holyway.botplatform.core.handler.MessageHandler;
-import ru.holyway.botplatform.security.AnonymousChatTokenSecurityFilter;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import ru.holyway.botplatform.command.CommandRouter;
+import ru.holyway.botplatform.command.HelpCommands;
+import ru.holyway.botplatform.command.ScriptCommands;
+import ru.holyway.botplatform.command.ScriptListUi;
+import ru.holyway.botplatform.command.ScriptViews;
+import ru.holyway.botplatform.command.SecretCommands;
+import ru.holyway.botplatform.runtime.DefaultScriptServices;
+import ru.holyway.botplatform.runtime.PermissionService;
+import ru.holyway.botplatform.runtime.ScriptRuntime;
+import ru.holyway.botplatform.scripting.ScriptServices;
+import ru.holyway.botplatform.scripting.engine.ScriptEngine;
+import ru.holyway.botplatform.scripting.engine.groovy.GroovyDslEngine;
+import ru.holyway.botplatform.scripting.engine.js.JsScriptEngine;
+import ru.holyway.botplatform.scripting.http.ScriptHttpClient;
+import ru.holyway.botplatform.stats.StatsCollector;
+import ru.holyway.botplatform.storage.ChatInfoStore;
+import ru.holyway.botplatform.storage.ChatKvStore;
+import ru.holyway.botplatform.storage.ErrorLogStore;
+import ru.holyway.botplatform.storage.ScriptStore;
+import ru.holyway.botplatform.storage.SecretStore;
+import ru.holyway.botplatform.storage.StatsStore;
+import ru.holyway.botplatform.scripting.ExamplesCatalog;
+import ru.holyway.botplatform.telegram.InlineCatalog;
 import ru.holyway.botplatform.telegram.TelegramBot;
+import ru.holyway.botplatform.telegram.UpdateRouter;
 
-import javax.net.ssl.SSLContext;
-import java.net.Authenticator;
-import java.net.PasswordAuthentication;
-import java.security.KeyManagementException;
-import java.security.KeyStoreException;
-import java.security.NoSuchAlgorithmException;
-import java.security.cert.X509Certificate;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 @Configuration
+@EnableConfigurationProperties(BotProperties.class)
 public class BotConfiguration {
 
-  @Value("${bot.config.datatype}")
-  private String dataType;
-
-  @Value("${proxy.config.host}")
-  private String proxyHost;
-
-  @Value("${proxy.config.port}")
-  private String proxyPort;
-
-  @Value("${proxy.config.user}")
-  private String proxyUser;
-
-  @Value("${proxy.config.pass}")
-  private String proxyPass;
-
-  @Value("${instaprovider.url}")
-  private String instaproviderUrl;
-
-  @Value("${bot.config.threadCount}")
-  private Integer threadCount;
-
-  @Value("${bot.config.queueSize}")
-  private Integer queueSize;
-
   @Bean
-  public CommonHandler messageHandler() {
-    return new CommonMessageHandler();
+  public TelegramBot telegramBot(BotProperties properties) {
+    return new TelegramBot(properties);
   }
 
-  @Bean
-  public Bot telegramBot() {
-    return new TelegramBot(threadCount, queueSize);
-  }
-
-  @Bean
-  public DataHelper dataHelper() {
-    if (dataType != null && dataType.equalsIgnoreCase("memory")) {
-      return new MemoryDataHelper();
-    }
-    return new MongoDataHelper();
-  }
-
-  @Bean
-  public Context context() {
-    return new Context();
-  }
-
-  @Bean
-  public AnonymousAuthenticationFilter anonymousAuthenticationFilter() {
-    return new AnonymousChatTokenSecurityFilter("CHAT_TOKEN_FILTER");
-  }
-
-  @Bean
-  public List<MessageHandler> orderedMessageHandlers(
-      final Map<String, MessageHandler> messageHandlers) {
-    final List<MessageHandler> orderedMessageHandlers = new ArrayList<>();
-    orderedMessageHandlers.add(messageHandlers.get("settingsHandler"));
-    return orderedMessageHandlers;
-  }
-
-  @Bean
-  public TaskScheduler taskScheduler() {
-    return new ConcurrentTaskScheduler();
-  }
-
-  @Bean(name = "scriptScheduler")
+  @Bean(destroyMethod = "shutdown")
   public TaskScheduler scriptScheduler() {
-    return new ConcurrentTaskScheduler();
+    ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
+    scheduler.setPoolSize(4);
+    scheduler.setThreadNamePrefix("script-cron-");
+    scheduler.setRemoveOnCancelPolicy(true);
+    scheduler.initialize();
+    return scheduler;
+  }
+
+  @Bean(destroyMethod = "close")
+  public ScriptHttpClient scriptHttpClient(BotProperties properties) {
+    return new ScriptHttpClient(properties.scripts().http());
   }
 
   @Bean
-  @Primary
-  public RestTemplate restTemplate()
-      throws KeyStoreException, NoSuchAlgorithmException, KeyManagementException {
-    HttpComponentsClientHttpRequestFactory requestFactory = buildRequestFactory();
-    return new RestTemplate(requestFactory);
-  }
-
-  @NotNull
-  private HttpComponentsClientHttpRequestFactory buildRequestFactory()
-      throws NoSuchAlgorithmException, KeyManagementException, KeyStoreException {
-    TrustStrategy acceptingTrustStrategy = (X509Certificate[] chain, String authType) -> true;
-
-    SSLContext sslContext = SSLContexts.custom()
-        .loadTrustMaterial(null, acceptingTrustStrategy)
-        .build();
-
-    CloseableHttpClient httpClient = HttpClients.custom()
-        .setConnectionManager(PoolingHttpClientConnectionManagerBuilder.create()
-            .setSSLSocketFactory(SSLConnectionSocketFactoryBuilder.create()
-                .setSslContext(sslContext)
-                .build())
-            .build())
-        .build();
-
-    HttpComponentsClientHttpRequestFactory requestFactory =
-        new HttpComponentsClientHttpRequestFactory();
-    requestFactory.setHttpClient(httpClient);
-    return requestFactory;
-  }
-
-  @Bean("instaproviderTemplate")
-  public RestTemplate instaproviderTemplate()
-      throws NoSuchAlgorithmException, KeyStoreException, KeyManagementException {
-    HttpComponentsClientHttpRequestFactory requestFactory = buildRequestFactory();
-    RestTemplate template = new RestTemplate(requestFactory);
-    template.setUriTemplateHandler(new DefaultUriBuilderFactory(instaproviderUrl));
-    return template;
-  }
-
-  private void setProxy(final String host, final String port, final String user,
-                        final String pass) {
-    System.setProperty("socksProxyHost", host);
-    System.setProperty("socksProxyPort", port);
-    if (StringUtils.isNotEmpty(user) && StringUtils.isNotEmpty(pass)) {
-      System.setProperty("java.net.socks.username", user);
-      System.setProperty("java.net.socks.password", pass);
-    }
-
-    Authenticator.setDefault(new ProxyAuth(user, pass));
-  }
-
-  public static class ProxyAuth extends Authenticator {
-
-    private PasswordAuthentication auth;
-
-    private ProxyAuth(String user, String password) {
-      auth = new PasswordAuthentication(user,
-          password == null ? new char[]{} : password.toCharArray());
-    }
-
-    protected PasswordAuthentication getPasswordAuthentication() {
-      return auth;
-    }
+  public StatsCollector statsCollector(StatsStore statsStore) {
+    return new StatsCollector(statsStore);
   }
 
   @Bean
-  public RetryTemplate retryTemplate() {
-    RetryTemplate retryTemplate = new RetryTemplate();
+  public PermissionService permissionService(TelegramBot bot, BotProperties properties) {
+    return new PermissionService(() -> bot, properties);
+  }
 
-    FixedBackOffPolicy fixedBackOffPolicy = new FixedBackOffPolicy();
-    fixedBackOffPolicy.setBackOffPeriod(1000);
-    retryTemplate.setBackOffPolicy(fixedBackOffPolicy);
+  @Bean
+  public ScriptServices scriptServices(ChatKvStore kv, SecretStore secrets, ScriptHttpClient http,
+                                       PermissionService permissions, StatsCollector stats,
+                                       StatsStore statsStore, BotProperties properties) {
+    return new DefaultScriptServices(kv, secrets, http, permissions, stats, statsStore,
+        properties);
+  }
 
-    SimpleRetryPolicy retryPolicy = new SimpleRetryPolicy();
-    retryPolicy.setMaxAttempts(2);
-    retryTemplate.setRetryPolicy(retryPolicy);
+  @Bean
+  public GroovyDslEngine groovyDslEngine() {
+    return new GroovyDslEngine();
+  }
 
-    return retryTemplate;
+  @Bean(destroyMethod = "close")
+  public JsScriptEngine jsScriptEngine(BotProperties properties) {
+    return new JsScriptEngine(properties);
+  }
+
+  @Bean
+  public ScriptRuntime scriptRuntime(List<ScriptEngine> engines, ScriptStore store,
+                                     ScriptServices services, StatsCollector stats,
+                                     ErrorLogStore errors, TaskScheduler scriptScheduler,
+                                     BotProperties properties) {
+    return new ScriptRuntime(engines, store, services, stats, errors, scriptScheduler,
+        properties);
+  }
+
+  @Bean
+  public ScriptViews scriptViews(StatsStore statsStore, StatsCollector stats,
+                                 PermissionService permissions, BotProperties properties) {
+    return new ScriptViews(statsStore, stats, permissions, properties);
+  }
+
+  @Bean
+  public CommandRouter commandRouter(BotProperties properties, ScriptRuntime runtime,
+                                     ScriptViews views, ErrorLogStore errors,
+                                     SecretStore secrets, PermissionService permissions,
+                                     List<CommandPlugin> plugins) {
+    CommandRouter router = new CommandRouter(properties.telegram().username());
+    ScriptCommands scripts = new ScriptCommands(runtime, views, errors);
+    SecretCommands secretCommands = new SecretCommands(secrets, permissions);
+    router.register(HelpCommands.help(router::describe))
+        .register(new ScriptListUi(runtime, views, errors))
+        .register(scripts.js(HelpCommands.jsHelp()))
+        .register(HelpCommands.jsHelp())
+        .register(HelpCommands.jsExamples())
+        .register(HelpCommands.scriptHelp())
+        .register(HelpCommands.scriptExamples())
+        .register(scripts.removeCommand())
+        .register(scripts.clearCommand())
+        .register(scripts.logsCommand())
+        .register(secretCommands.put())
+        .register(secretCommands.get())
+        .register(scripts.idCommand())
+        .scriptCommands(scripts);
+    plugins.forEach(plugin -> plugin.register(router));
+    return router;
+  }
+
+  @Bean
+  public ExamplesCatalog examplesCatalog(TelegramBot bot) {
+    ExamplesCatalog catalog = new ExamplesCatalog();
+    bot.setInlineHandler(new InlineCatalog(catalog, bot));
+    return catalog;
+  }
+
+  @Bean
+  public UpdateRouter updateRouter(CommandRouter commands, ScriptRuntime runtime,
+                                   StatsCollector stats, ChatInfoStore chats, TelegramBot bot) {
+    UpdateRouter router = new UpdateRouter(commands, runtime, stats, chats);
+    bot.setHandler(router);
+    return router;
+  }
+
+  /** Extension point for features living in their own packages (AI agent, admin stats). */
+  public interface CommandPlugin {
+    void register(CommandRouter router);
   }
 }

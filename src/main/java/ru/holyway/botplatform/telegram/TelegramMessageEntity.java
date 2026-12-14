@@ -1,76 +1,53 @@
 package ru.holyway.botplatform.telegram;
 
-import net.sf.cglib.proxy.Enhancer;
-import net.sf.cglib.proxy.MethodInterceptor;
-import net.sf.cglib.proxy.MethodProxy;
-import org.apache.logging.log4j.util.Strings;
-import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.Message;
 import org.telegram.telegrambots.meta.bots.AbsSender;
-import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
-import ru.holyway.botplatform.core.MessageEntity;
-
-import java.lang.reflect.Method;
 
 /**
- * Created by Sergey on 1/17/2017.
+ * An incoming message (or the message a pressed button belongs to) together with the sender
+ * used to answer it.
  */
-public class TelegramMessageEntity implements MessageEntity {
+public class TelegramMessageEntity {
 
   private final Message message;
-
   private final CallbackQuery callbackQuery;
-
   private final AbsSender sender;
+  private volatile boolean callbackAnswered;
 
   public TelegramMessageEntity(Message message, CallbackQuery callbackQuery, AbsSender sender) {
-
-    Enhancer enhancer = new Enhancer();
-    enhancer.setClassLoader(Message.class.getClassLoader());
-    enhancer.setSuperclass(Message.class);
-    enhancer.setCallback(new CustomMethodInterceptor(message));
-
-    this.message = (Message) enhancer.create();
+    this.message = normalize(message);
     this.callbackQuery = callbackQuery;
     this.sender = sender;
   }
 
-  @Override
+  /**
+   * Scripts treat a media caption as the message text (photo with "/cmd" caption works like a
+   * text command). Used to be done with a cglib proxy around every message.
+   */
+  static Message normalize(Message message) {
+    if (message == null) {
+      return null;
+    }
+    if ((message.getText() == null || message.getText().isBlank())
+        && message.getCaption() != null && !message.getCaption().isBlank()) {
+      message.setText(message.getCaption());
+    }
+    if (message.getReplyToMessage() != null && message.getReplyToMessage() != message) {
+      normalize(message.getReplyToMessage());
+    }
+    return message;
+  }
+
   public String getText() {
-    return Strings.isNotBlank(message.getText()) ? message.getText() : message.getCaption();
+    return message.getText();
   }
 
-  @Override
-  public String getSenderName() {
-    return message.getFrom().getFirstName() + " " + message.getFrom().getLastName();
-  }
-
-  @Override
-  public String getSenderLogin() {
-    return message.getFrom().getUserName();
-  }
-
-  @Override
   public String getChatId() {
     return String.valueOf(message.getChatId());
   }
 
-  @Override
-  public void reply(String text) {
-    SendMessage sendMessage = new SendMessage();
-    sendMessage.enableMarkdown(true);
-    sendMessage.setChatId(getChatId());
-    sendMessage.setText(text);
-    try {
-      sender.execute(sendMessage);
-    } catch (TelegramApiException telegramApiException) {
-      telegramApiException.printStackTrace();
-    }
-  }
-
   public Message getMessage() {
-
     return message;
   }
 
@@ -81,34 +58,13 @@ public class TelegramMessageEntity implements MessageEntity {
   public AbsSender getSender() {
     return sender;
   }
-}
 
-
-class CustomMethodInterceptor implements MethodInterceptor {
-  private final Message originalObject;
-
-  public CustomMethodInterceptor(Message originalObject) {
-    this.originalObject = originalObject;
+  /** Set by scripts that answered the button press themselves (v2 {@code q.answer()}). */
+  public void markCallbackAnswered() {
+    this.callbackAnswered = true;
   }
 
-  @Override
-  public Object intercept(Object obj, Method method, Object[] args, MethodProxy proxy) throws Throwable {
-    if (method.getName().equals("getText")) {
-      return Strings.isNotBlank(originalObject.getText()) ? originalObject.getText() : originalObject.getCaption();
-    } else if (method.getName().equals("getReplyToMessage")) {
-      Message replyToMessage = originalObject.getReplyToMessage();
-      if (replyToMessage != null) {
-        Enhancer enhancer = new Enhancer();
-        enhancer.setClassLoader(Message.class.getClassLoader());
-        enhancer.setSuperclass(Message.class);
-        enhancer.setCallback(new CustomMethodInterceptor(replyToMessage));
-
-        replyToMessage = (Message) enhancer.create();
-      }
-      return replyToMessage;
-    } else {
-      // Delegate the rest of the methods to the original object
-      return method.invoke(originalObject, args);
-    }
+  public boolean isCallbackAnswered() {
+    return callbackAnswered;
   }
 }

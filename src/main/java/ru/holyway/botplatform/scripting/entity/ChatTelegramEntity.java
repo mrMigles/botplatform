@@ -36,8 +36,10 @@ public class ChatTelegramEntity {
   public Consumer<ScriptContext> delete(final int id) {
     return scriptContext -> {
       try {
-        scriptContext.message.messageEntity.getSender()
-            .execute(DeleteMessage.builder().chatId(getId().apply(scriptContext)).messageId(id).build());
+        String target = getId().apply(scriptContext);
+        scriptContext.checkChatAccess(target, true);
+        scriptContext.sender()
+            .execute(DeleteMessage.builder().chatId(target).messageId(id).build());
       } catch (TelegramApiException e) {
         LOGGER.error("Error occurred during execution: ", e);
         throw new RuntimeException(e);
@@ -52,7 +54,9 @@ public class ChatTelegramEntity {
   public Consumer<ScriptContext> editTitle(Function<ScriptContext, String> title) {
     return scriptContext -> {
       try {
-        scriptContext.message.messageEntity.getSender().execute(SetChatTitle.builder().chatId(getId().apply(scriptContext)).title(title.apply(scriptContext)).build());
+        String target = getId().apply(scriptContext);
+        scriptContext.checkChatAccess(target, true);
+        scriptContext.sender().execute(SetChatTitle.builder().chatId(target).title(title.apply(scriptContext)).build());
       } catch (TelegramApiException e) {
         LOGGER.error("Error occurred during execution: ", e);
         throw new RuntimeException(e);
@@ -63,7 +67,9 @@ public class ChatTelegramEntity {
   public Consumer<ScriptContext> editTitle(String title) {
     return scriptContext -> {
       try {
-        scriptContext.message.messageEntity.getSender().execute(SetChatTitle.builder().chatId(getId().apply(scriptContext)).title(title).build());
+        String target = getId().apply(scriptContext);
+        scriptContext.checkChatAccess(target, true);
+        scriptContext.sender().execute(SetChatTitle.builder().chatId(target).title(title).build());
       } catch (TelegramApiException e) {
         LOGGER.error("Error occurred during execution: ", e);
         throw new RuntimeException(e);
