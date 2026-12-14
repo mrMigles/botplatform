@@ -137,8 +137,10 @@ public class BotConfiguration {
 
   @Bean
   public UpdateRouter updateRouter(CommandRouter commands, ScriptRuntime runtime,
-                                   StatsCollector stats, ChatInfoStore chats, TelegramBot bot) {
+                                   StatsCollector stats, ChatInfoStore chats, TelegramBot bot,
+                                   PermissionService permissions) {
     UpdateRouter router = new UpdateRouter(commands, runtime, stats, chats);
+    router.onMembershipChange(permissions::invalidateMember);
     bot.setHandler(router);
     return router;
   }
