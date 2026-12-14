@@ -355,4 +355,75 @@ class ScriptCommandsTest {
     h.press(OWNER, 1001, "bp:e:" + s.record().id());
     assertTrue(h.lastEdit().getText().contains("oops-card"));
   }
+
+  // ------------------------------------------------------------- sharing
+
+  /** What Telegram delivers when someone forwards a script card of {@code from}. */
+  private static org.telegram.telegrambots.meta.api.objects.Message forwardedCard(String id,
+      String shownCode, boolean cut, String from) {
+    String head = "📜 #" + id + " · JS v2 · 🟢 работает\n🏷 Скрипт\n\n";
+    String tail = cut ? "\n" + ScriptViews.CUT_NOTE : "";
+    org.telegram.telegrambots.meta.api.objects.Message m =
+        ru.holyway.botplatform.runtime.RuntimeTestSupport.message(head + shownCode + tail
+            + "\nОтветьте на это сообщение новым кодом, чтобы изменить скрипт.", OWNER, 600);
+    org.telegram.telegrambots.meta.api.objects.MessageEntity pre =
+        new org.telegram.telegrambots.meta.api.objects.MessageEntity();
+    pre.setType("pre");
+    pre.setOffset(head.length());
+    pre.setLength(shownCode.length());
+    pre.setLanguage("javascript");
+    m.setEntities(List.of(pre));
+    org.telegram.telegrambots.meta.api.objects.User bot =
+        new org.telegram.telegrambots.meta.api.objects.User(1L, from, true);
+    bot.setUserName(from);
+    m.setForwardFrom(bot);
+    return m;
+  }
+
+  private String installTokenOfLastOffer() {
+    List<String> data = CommandHarness.callbackData(h.lastSent().getReplyMarkup());
+    return data.stream().filter(d -> d.startsWith("bp:in:")).findFirst().orElseThrow();
+  }
+
+  @Test
+  void forwardedCardInstallsTheScriptWithOneTap() throws Exception {
+    String code = "on.text('shared', m => m.reply('hi'))";
+    LoadedScript original = h.runtime.create("-100999", "js", code, 7, null, null, "chat");
+    assertTrue(h.router.handleMessage(new ru.holyway.botplatform.telegram.TelegramMessageEntity(
+        forwardedCard(original.record().id(), code, false, "TestBot"), null, h.sender)));
+    assertTrue(h.lastSent().getText().contains("Установить"), h.lastSent().getText());
+    h.press(STRANGER, 700, installTokenOfLastOffer());
+    LoadedScript installed = h.runtime.findBySource(CHAT, code).orElseThrow();
+    assertEquals(STRANGER, installed.record().ownerId(), "whoever installs becomes the author");
+    assertEquals("js", installed.record().engine());
+    h.press(STRANGER, 700, installTokenOfLastOffer());
+    assertEquals(1, h.runtime.list(CHAT).stream()
+        .filter(s -> s.record().source().equals(code)).count(), "one tap installs once");
+  }
+
+  @Test
+  void cutCardsInstallTheFullCodeAndForeignBotsAreIgnored() throws Exception {
+    String code = "on.text('long', m => m.reply('x'))\n" + "// filler line\n".repeat(400);
+    LoadedScript original = h.runtime.create("-100999", "js", code, 7, null, null, "chat");
+    String shown = code.substring(0, 1000) + "\n…";
+    assertFalse(h.router.handleMessage(new ru.holyway.botplatform.telegram.TelegramMessageEntity(
+        forwardedCard(original.record().id(), shown, true, "EvilBot"), null, h.sender)));
+    h.router.handleMessage(new ru.holyway.botplatform.telegram.TelegramMessageEntity(
+        forwardedCard(original.record().id(), shown, true, "TestBot"), null, h.sender));
+    h.press(OWNER, 700, installTokenOfLastOffer());
+    assertTrue(h.runtime.findBySource(CHAT, code).isPresent());
+  }
+
+  @Test
+  void shareButtonPostsAnInstallableMessage() throws Exception {
+    LoadedScript js = h.runtime.create(CHAT, "js", "on.text('a', m => m.reply('b'))", OWNER, null,
+        null, "chat");
+    h.press(STRANGER, 700, "bp:S:" + js.record().id());
+    assertTrue(h.lastSent().getText().contains("/js on.text(&#39;a&#39;")
+        || h.lastSent().getText().contains("/js on.text('a'"), h.lastSent().getText());
+    // forwarding that message elsewhere is just "/js code": it creates the script
+    assertEquals("/js on.text('a', m => m.reply('b'))", ScriptViews.shareText(js.record()));
+    LoadedScript groovy = h.create(CommandHarness.groovy("g"), OWNER, null);
+    assertTrue(ScriptViews.shareText(groovy.record()).startsWith("script()"));
+  }
 }

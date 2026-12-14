@@ -107,7 +107,8 @@ public class BotConfiguration {
                                      SecretStore secrets, PermissionService permissions,
                                      List<CommandPlugin> plugins) {
     CommandRouter router = new CommandRouter(properties.telegram().username());
-    ScriptCommands scripts = new ScriptCommands(runtime, views, errors);
+    ScriptCommands scripts = new ScriptCommands(runtime, views, errors,
+        properties.telegram().username());
     SecretCommands secretCommands = new SecretCommands(secrets, permissions);
     router.register(new HelpUi(router::describe, properties.telegram().username()))
         .register(new ScriptListUi(runtime, views, errors))
