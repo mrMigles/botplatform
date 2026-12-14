@@ -15,7 +15,11 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
 
-/** Who may do what. Telegram lookups are cached: admin lists rarely change. */
+/**
+ * Who may do what. Telegram answers are cached for 30 seconds only, so losing admin rights or
+ * leaving a chat takes effect almost at once (joins and leaves reset the cache immediately).
+ * Any lookup failure means "no".
+ */
 public class PermissionService {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(PermissionService.class);
@@ -23,9 +27,9 @@ public class PermissionService {
   private final Supplier<AbsSender> sender;
   private final Set<Long> botAdmins;
   private final Cache<String, Set<Long>> chatAdmins = Caffeine.newBuilder()
-      .expireAfterWrite(Duration.ofMinutes(2)).maximumSize(10_000).build();
+      .expireAfterWrite(Duration.ofSeconds(30)).maximumSize(10_000).build();
   private final Cache<String, String> memberStatus = Caffeine.newBuilder()
-      .expireAfterWrite(Duration.ofMinutes(10)).maximumSize(50_000).build();
+      .expireAfterWrite(Duration.ofSeconds(30)).maximumSize(50_000).build();
 
   public PermissionService(Supplier<AbsSender> sender, BotProperties properties) {
     this.sender = sender;
@@ -63,8 +67,13 @@ public class PermissionService {
   public String memberStatus(String chatId, long userId) {
     return memberStatus.get(chatId + "|" + userId, k -> {
       try {
-        return sender.get().execute(GetChatMember.builder().chatId(chatId).userId(userId).build())
-            .getStatus();
+        ChatMember member = sender.get().execute(
+            GetChatMember.builder().chatId(chatId).userId(userId).build());
+        if (member instanceof org.telegram.telegrambots.meta.api.objects.chatmember
+            .ChatMemberRestricted restricted && !Boolean.TRUE.equals(restricted.getIsMember())) {
+          return "left"; // restricted users who already left the chat
+        }
+        return member.getStatus();
       } catch (Exception e) {
         return "unknown";
       }
@@ -95,6 +104,11 @@ public class PermissionService {
   }
 
   public void invalidate(String chatId) {
+    chatAdmins.invalidate(chatId);
+  }
+
+  public void invalidateMember(String chatId, long userId) {
+    memberStatus.invalidate(chatId + "|" + userId);
     chatAdmins.invalidate(chatId);
   }
 }

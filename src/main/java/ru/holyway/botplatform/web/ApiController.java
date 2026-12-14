@@ -1,8 +1,6 @@
 package ru.holyway.botplatform.web;
 
 import ru.holyway.botplatform.telegram.TelegramBot;
-import ru.holyway.botplatform.telegram.ui.Html;
-import ru.holyway.botplatform.telegram.ui.Telegram;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -102,6 +100,7 @@ public class ApiController {
   private final BotProperties properties;
   private final org.springframework.beans.factory.ObjectProvider<AiAgentService> ai;
   private final org.springframework.beans.factory.ObjectProvider<TelegramBot> telegram;
+  private final WebChangeNotifier notifier;
   private final Cache<String, IsolatedScriptServices> playgrounds = Caffeine.newBuilder()
       .expireAfterAccess(Duration.ofMinutes(30)).maximumSize(2_000).build();
 
@@ -123,6 +122,8 @@ public class ApiController {
     this.secrets = secrets;
     this.http = http;
     this.properties = properties;
+    this.notifier = new WebChangeNotifier(properties.telegram().configured()
+        ? telegram::getIfAvailable : null, views);
   }
 
   // ------------------------------------------------------------------ reading
@@ -203,6 +204,7 @@ public class ApiController {
     String engine = engine(body.engine());
     LoadedScript created = runtime.create(chatId, engine, body.source(), user.id(),
         blank(body.feature()), blank(body.name()), "web");
+    notifier.notify(user, created, WebChangeNotifier.Change.CREATED);
     return dto(created, Map.of(), user);
   }
 
@@ -213,12 +215,20 @@ public class ApiController {
     LoadedScript script = find(id);
     requireManage(user, script);
     LoadedScript updated = script;
+    boolean codeChanged = false;
+    boolean metaChanged = false;
     if (body.source() != null && !body.source().strip().equals(script.record().source())) {
       updated = runtime.replace(id, body.source(), user.id());
+      codeChanged = true;
     }
     if (!eq(blank(body.name()), script.record().name())
         || !eq(blank(body.feature()), script.record().feature())) {
       updated = runtime.updateMeta(id, body.name(), body.feature()).orElse(updated);
+      metaChanged = true;
+    }
+    if (codeChanged || metaChanged) {
+      notifier.notify(user, updated, codeChanged ? WebChangeNotifier.Change.EDITED
+          : WebChangeNotifier.Change.RENAMED);
     }
     return dto(updated, views.usage24h(script.record().chatId()), user);
   }
@@ -228,8 +238,12 @@ public class ApiController {
                           @PathVariable String id, @RequestBody Map<String, Boolean> body) {
     LoadedScript script = find(id);
     requireManage(user, script);
-    LoadedScript updated = runtime.setEnabled(id, Boolean.TRUE.equals(body.get("enabled")))
-        .orElse(script);
+    boolean enabled = Boolean.TRUE.equals(body.get("enabled"));
+    LoadedScript updated = runtime.setEnabled(id, enabled).orElse(script);
+    if (enabled != script.record().enabled()) {
+      notifier.notify(user, updated, enabled ? WebChangeNotifier.Change.ENABLED
+          : WebChangeNotifier.Change.DISABLED);
+    }
     return dto(updated, views.usage24h(script.record().chatId()), user);
   }
 
@@ -239,9 +253,7 @@ public class ApiController {
     LoadedScript script = find(id);
     requireManage(user, script);
     if (runtime.delete(id)) {
-      notifyChat(script.record().chatId(), "🗑 Скрипт «" + Html.escape(Html.truncate(
-          script.record().title(), 60)) + "» (#" + id + ") удалён в веб-редакторе · "
-          + Html.escape(user.name()));
+      notifier.notify(user, script, WebChangeNotifier.Change.DELETED);
     }
     return ResponseEntity.noContent().build();
   }
@@ -395,15 +407,6 @@ public class ApiController {
         u == null ? 0 : u.executions(), u == null ? 0 : u.errors(),
         u == null || u.executions() == 0 ? 0 : u.totalMillis() / u.executions(),
         access.canManage(user, s));
-  }
-
-  /** Best effort, off the request thread: the chat sees what happened to its scripts. */
-  private void notifyChat(String chatId, String html) {
-    TelegramBot bot = telegram.getIfAvailable();
-    if (bot == null || !properties.telegram().configured()) {
-      return;
-    }
-    Thread.ofVirtual().start(() -> Telegram.send(bot, chatId, html, null, null));
   }
 
   private LoadedScript find(String id) {

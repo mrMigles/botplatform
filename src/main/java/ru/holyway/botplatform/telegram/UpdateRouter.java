@@ -31,6 +31,13 @@ public class UpdateRouter implements UpdateHandler {
   private final Cache<String, Boolean> recentlyTouched = Caffeine.newBuilder()
       .expireAfterWrite(Duration.ofMinutes(10)).maximumSize(100_000).build();
 
+  private java.util.function.BiConsumer<String, Long> membershipChange = (chat, user) -> { };
+
+  /** Joins and leaves reset cached membership right away (web access depends on it). */
+  public void onMembershipChange(java.util.function.BiConsumer<String, Long> listener) {
+    this.membershipChange = listener;
+  }
+
   public UpdateRouter(CommandRouter commands, ScriptRuntime runtime, StatsCollector stats,
                       ChatInfoStore chats) {
     this.commands = commands;
@@ -51,6 +58,12 @@ public class UpdateRouter implements UpdateHandler {
     }
     TelegramMessageEntity entity = new TelegramMessageEntity(message, null, sender);
     String chatId = entity.getChatId();
+    if (message.getNewChatMembers() != null) {
+      message.getNewChatMembers().forEach(u -> membershipChange.accept(chatId, u.getId()));
+    }
+    if (message.getLeftChatMember() != null) {
+      membershipChange.accept(chatId, message.getLeftChatMember().getId());
+    }
     touch(message);
     stats.recordMessage(chatId);
     boolean consumed;
