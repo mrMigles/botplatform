@@ -213,7 +213,7 @@ function renderList() {
     ${groups.get(key).map(s => `
       <button class="script-item${state.current?.id === s.id ? ' active' : ''}" data-id="${esc(s.id)}" type="button">
         <span class="dot ${STATUS[s.status]?.[0] || ''}"></span>
-        <span class="name">${esc(s.name || s.title)}</span>
+        <span class="name">${esc(s.title)}${s.triggers?.length ? `<span class="sub">${esc(s.triggers.join(', '))}</span>` : ''}</span>
         <span class="meta"><span class="badge ${esc(s.engine)}">${s.engine === 'js' ? 'JS' : 'v1'}</span>
           ${s.executions ? ` ⚡${s.executions}` : ''}${s.errors ? ` ❗${s.errors}` : ''}${s.legacyUnsafe ? ' ⚠️' : ''}</span>
       </button>`).join('')}`).join('');

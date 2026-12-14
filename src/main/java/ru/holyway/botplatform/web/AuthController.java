@@ -46,15 +46,23 @@ public class AuthController {
   public ResponseEntity<String> login(@RequestParam("t") String token,
                                       HttpServletRequest request) {
     String current = WebSecurityFilter.cookie(request, WebAuthService.COOKIE);
-    Optional<String> session = auth.login(token, current);
+    Optional<WebAuthService.Login> session = auth.login(token, current);
     if (session.isEmpty()) {
       return ResponseEntity.status(HttpStatus.GONE).contentType(MediaType.TEXT_HTML)
           .body(page("Ссылка устарела", "Ссылка уже использована или её срок истёк. Отправьте "
               + "<b>/web</b> в чат ещё раз.", null));
     }
     return ResponseEntity.status(HttpStatus.SEE_OTHER)
-        .header(HttpHeaders.SET_COOKIE, cookie(session.get(), auth.sessionTtl(), request))
-        .header(HttpHeaders.LOCATION, "/").build();
+        .header(HttpHeaders.SET_COOKIE, cookie(session.get().session(), auth.sessionTtl(), request))
+        .header(HttpHeaders.LOCATION, location(session.get().redirect())).build();
+  }
+
+  /** Only our own fragment format is accepted: no open redirect. */
+  static String location(String redirect) {
+    if (redirect != null && redirect.matches("chat=-?\\d{1,20}(&script=[A-Za-z0-9]{1,20})?")) {
+      return "/#" + redirect;
+    }
+    return "/";
   }
 
   @PostMapping("/api/logout")

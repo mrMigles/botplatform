@@ -58,7 +58,7 @@ class WebApiIntegrationTest {
     String token = auth.issueToken(USER, "Вася", GROUP);
     MvcResult result = mvc.perform(post("/auth").param("t", token))
         .andExpect(status().isSeeOther())
-        .andExpect(header().string("Location", "/"))
+        .andExpect(header().string("Location", "/#chat=" + GROUP))
         .andReturn();
     Cookie cookie = result.getResponse().getCookie(WebAuthService.COOKIE);
     assertNotNull(cookie);

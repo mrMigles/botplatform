@@ -53,10 +53,19 @@ public class WebAuthService {
 
   /** @return the raw one-time token to put into the login link */
   public String issueToken(long userId, String userName, String chatId) {
+    return issueToken(userId, userName, chatId, "chat=" + chatId);
+  }
+
+  /** @param redirect URL fragment to open after login (chat=..&script=..) */
+  public String issueToken(long userId, String userName, String chatId, String redirect) {
     String token = secret();
-    store.saveToken(hash(token), new WebAuthStore.LoginToken(userId, userName, chatId,
+    store.saveToken(hash(token), new WebAuthStore.LoginToken(userId, userName, chatId, redirect,
         Instant.now().plus(settings.loginTokenTtl())));
     return token;
+  }
+
+  /** A successful login: session secret for the cookie and where to go next. */
+  public record Login(String session, String redirect) {
   }
 
   public String loginUrl(String token) {
@@ -69,7 +78,7 @@ public class WebAuthService {
    *
    * @return raw session secret for the cookie, empty when the token is invalid or used
    */
-  public Optional<String> login(String token, String currentSession) {
+  public Optional<Login> login(String token, String currentSession) {
     if (token == null || token.length() > 100) {
       return Optional.empty();
     }
@@ -82,9 +91,10 @@ public class WebAuthService {
     if (existing.isPresent() && existing.get().userId() == login.userId()) {
       store.addChat(existing.get().hash(), login.chatId());
       cache.invalidate(existing.get().hash());
-      return Optional.of(currentSession);
+      return Optional.of(new Login(currentSession, login.redirect()));
     }
-    return Optional.of(createSession(login.userId(), login.userName(), Set.of(login.chatId())));
+    return Optional.of(new Login(createSession(login.userId(), login.userName(),
+        Set.of(login.chatId())), login.redirect()));
   }
 
   public String createSession(long userId, String userName, Set<String> chats) {

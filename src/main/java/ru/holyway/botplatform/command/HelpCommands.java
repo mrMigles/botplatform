@@ -124,7 +124,7 @@ public final class HelpCommands {
   }
 
   public static ChatCommand jsHelp() {
-    return info(List.of("js_help"), null, () -> """
+    return info(List.of("js_help"), "справка по скриптам JavaScript (v2)", () -> """
         📙 <b>Скрипты v2 (JavaScript)</b>
         Отправьте <code>/js</code> и код. Скрипт регистрирует обработчики:
 
@@ -136,7 +136,7 @@ public final class HelpCommands {
         • <code>every('5m', () =&gt; ...)</code>, <code>cron('0 9 * * *', () =&gt; ..., {tz: 'Europe/Moscow'})</code>
         В одном скрипте срабатывает первый подходящий обработчик; после него остальные скрипты чата не выполняются (опция <code>{stop: false}</code> — выполнятся).
 
-        <b>Сообщение</b> <code>m</code>: <code>text, id, from{id,username,name}, chat{id,title}, reply, sticker{fileId,emoji,set}, dice{emoji,value}, photo, isForward, args, match</code>
+        <b>Сообщение</b> <code>m</code>: <code>text, id, from{id,username,name}, chat{id,title}, replyTo, sticker{fileId,emoji,set}, dice{emoji,value}, photo, isForward, args, match</code>
         Действия: <code>m.reply(текст, opts)</code>, <code>m.delete()</code>, <code>m.edit(текст, opts)</code>, <code>m.replySticker(fileId)</code>
         <b>Чат</b>: <code>chat.send(текст, opts)</code>, <code>sendPhoto|sendVideo|sendAnimation|sendDocument(url, подпись)</code>, <code>sendSticker(id)</code>, <code>sendRandomSticker(set, emoji?)</code>, <code>sendDice('🎯')</code>, <code>edit(id, текст)</code>, <code>delete(id)</code>, <code>forward(id)</code>, <code>pin(id)</code>, <code>setTitle(t)</code>
         opts: <code>{html: true, buttons: [[{text, data}|{text, url}]], replyTo: id, silent: true}</code>
