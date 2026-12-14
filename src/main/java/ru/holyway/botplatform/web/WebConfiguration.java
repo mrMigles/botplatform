@@ -45,6 +45,8 @@ public class WebConfiguration {
   @Bean
   public CommandPlugin webCommandPlugin(WebAuthService auth) {
     WebCommands commands = new WebCommands(auth);
-    return router -> router.register(commands.web()).register(commands.logout());
+    ru.holyway.botplatform.command.ScriptViews.setWebEnabled(auth.configured());
+    return router -> router.register(commands.web()).register(commands.logout())
+        .registerCallbacks(commands);
   }
 }

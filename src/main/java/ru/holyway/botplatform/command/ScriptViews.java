@@ -87,9 +87,21 @@ public class ScriptViews {
     return ScriptRecord.ENGINE_JS.equals(r.engine()) ? "JS v2" : "Groovy v1";
   }
 
+  private static volatile boolean webEnabled;
+
+  /** Set when BOT_WEB_URL is configured: lists and cards then offer the web editor. */
+  public static void setWebEnabled(boolean enabled) {
+    webEnabled = enabled;
+  }
+
+  public static boolean webEnabled() {
+    return webEnabled;
+  }
+
   public static String buttonLabel(int index, LoadedScript s) {
     String warn = s.legacyUnsafe() ? "⚠️" : "";
-    return status(s) + warn + " " + index + ". " + Html.truncate(s.record().title(), 40);
+    return status(s) + warn + " " + index + " · "
+        + Html.truncate(ScriptDescriber.describe(s).title(), 36);
   }
 
   public String card(LoadedScript s, Usage usage) {
@@ -97,8 +109,11 @@ public class ScriptViews {
     StringBuilder text = new StringBuilder();
     text.append("📜 #").append(r.id()).append(" · ").append(engineLabel(r)).append(" · ")
         .append(status(s)).append(' ').append(statusText(s)).append('\n');
-    if (r.name() != null && !r.name().isBlank()) {
-      text.append("🏷 ").append(Html.bold(r.name())).append('\n');
+    ScriptDescriber.Description description = ScriptDescriber.describe(s);
+    text.append("🏷 ").append(Html.bold(description.title())).append('\n');
+    if (!description.triggers().isEmpty()) {
+      text.append("🎯 Срабатывает на: ").append(Html.escape(description.triggersLine()))
+          .append('\n');
     }
     if (r.feature() != null) {
       text.append("📦 Фича: ").append(Html.escape(r.feature())).append('\n');
@@ -106,10 +121,6 @@ public class ScriptViews {
     text.append("👤 Автор: ").append(r.ownerId() == 0 ? "неизвестен" : "<code>" + r.ownerId() + "</code>")
         .append(" · 🕒 ").append(formatTime(r.updatedAt() != null ? r.updatedAt() : r.createdAt()))
         .append(" · ").append(originText(r.origin())).append('\n');
-    if (s.compiled() != null && s.scheduled()) {
-      text.append("⏰ Расписание: ").append(Html.escape(String.join(", ",
-          s.compiled().schedules().stream().map(x -> x.description()).toList()))).append('\n');
-    }
     Usage u = usage == null ? new Usage(0, 0, 0) : usage;
     text.append("⚡ За 24ч: ").append(u.executions).append(" запусков · ")
         .append(u.errors > 0 ? "❗" : "").append(u.errors).append(" ошибок · ~")
@@ -142,6 +153,9 @@ public class ScriptViews {
         .button("📄 Файлом", "bp:c:" + id)
         .button("⚠️ Ошибки", "bp:e:" + id)
         .row();
+    if (webEnabled) {
+      keyboard.button("🛠 Открыть в редакторе", "bp:web:s:" + id).row();
+    }
     if (backToList) {
       keyboard.button("« К списку", "bp:l:0");
     }

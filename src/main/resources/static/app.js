@@ -192,6 +192,12 @@ async function loadScripts() {
   $('featureList').innerHTML = features.map(f => `<option value="${esc(f)}">`).join('');
 }
 
+/** Triggers not already shown in the generated title. */
+function subTriggers(s) {
+  const list = s.triggers || [];
+  return (s.name ? list : list.slice(1)).join(', ');
+}
+
 function renderList() {
   const query = $('search').value.trim().toLowerCase();
   const list = $('scriptList');
@@ -213,7 +219,7 @@ function renderList() {
     ${groups.get(key).map(s => `
       <button class="script-item${state.current?.id === s.id ? ' active' : ''}" data-id="${esc(s.id)}" type="button">
         <span class="dot ${STATUS[s.status]?.[0] || ''}"></span>
-        <span class="name">${esc(s.name || s.title)}</span>
+        <span class="name">${esc(s.title)}${subTriggers(s) ? `<span class="sub">${esc(subTriggers(s))}</span>` : ''}</span>
         <span class="meta"><span class="badge ${esc(s.engine)}">${s.engine === 'js' ? 'JS' : 'v1'}</span>
           ${s.executions ? ` ⚡${s.executions}` : ''}${s.errors ? ` ❗${s.errors}` : ''}${s.legacyUnsafe ? ' ⚠️' : ''}</span>
       </button>`).join('')}`).join('');
@@ -655,8 +661,8 @@ async function showAiResult(result, mode) {
 // ------------------------------------------------------------------ boot & auth
 
 function showLogin() {
-  document.body.innerHTML = `<main class="auth-page"><div class="auth-card"><div class="logo">⚡</div>
-    <h1>Редактор скриптов</h1><p>Чтобы войти, отправьте команду <b>/web</b> боту в нужном чате — он пришлёт одноразовую ссылку. Вход сохраняется на 30 дней.</p></div></main>`;
+  document.body.innerHTML = `<main class="auth-card"><div class="logo">⚡</div>
+    <h1>Редактор скриптов</h1><p>Чтобы войти, отправьте команду <b>/web</b> боту в нужном чате — он пришлёт одноразовую ссылку. Вход сохраняется на 30 дней.</p></main>`;
   document.body.className = 'auth-page';
 }
 

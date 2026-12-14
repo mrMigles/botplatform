@@ -10,7 +10,9 @@ import java.util.Set;
  */
 public interface WebAuthStore {
 
-  record LoginToken(long userId, String userName, String chatId, Instant expiresAt) {
+  /** @param redirect URL fragment opened after login, e.g. chat=-100&script=abc */
+  record LoginToken(long userId, String userName, String chatId, String redirect,
+                    Instant expiresAt) {
   }
 
   record Session(String hash, long userId, String userName, Set<String> chats,

@@ -7,6 +7,7 @@ import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import ru.holyway.botplatform.command.CommandRouter;
 import ru.holyway.botplatform.command.HelpCommands;
+import ru.holyway.botplatform.command.HelpUi;
 import ru.holyway.botplatform.command.ScriptCommands;
 import ru.holyway.botplatform.command.ScriptListUi;
 import ru.holyway.botplatform.command.ScriptViews;
@@ -108,7 +109,7 @@ public class BotConfiguration {
     CommandRouter router = new CommandRouter(properties.telegram().username());
     ScriptCommands scripts = new ScriptCommands(runtime, views, errors);
     SecretCommands secretCommands = new SecretCommands(secrets, permissions);
-    router.register(HelpCommands.help(router::describe))
+    router.register(new HelpUi(router::describe, properties.telegram().username()))
         .register(new ScriptListUi(runtime, views, errors))
         .register(scripts.js(HelpCommands.jsHelp()))
         .register(HelpCommands.jsHelp())

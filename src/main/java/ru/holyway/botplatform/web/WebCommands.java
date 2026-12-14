@@ -1,20 +1,50 @@
 package ru.holyway.botplatform.web;
 
+import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.Message;
+import org.telegram.telegrambots.meta.bots.AbsSender;
+import ru.holyway.botplatform.command.CallbackHandler;
 import ru.holyway.botplatform.command.ChatCommand;
 import ru.holyway.botplatform.command.CommandContext;
+import ru.holyway.botplatform.telegram.ui.Html;
 import ru.holyway.botplatform.telegram.ui.Keyboard;
 import ru.holyway.botplatform.telegram.ui.Telegram;
 
 import java.util.List;
+import java.util.Set;
 
-/** /web gives a one-time login link to the web editor, /web_logout revokes all sessions. */
-public class WebCommands {
+/**
+ * /web and the "🛠 Открыть в редакторе" buttons: every person gets their own one-time login
+ * link, delivered privately — a link posted in a group could be used by anyone first.
+ * /web_logout revokes all sessions of the user.
+ */
+public class WebCommands implements CallbackHandler {
+
+  static final String NOT_CONFIGURED =
+      "🛠 Веб-редактор не настроен: задайте BOT_WEB_URL (публичный https адрес бота)";
 
   private final WebAuthService auth;
 
   public WebCommands(WebAuthService auth) {
     this.auth = auth;
+  }
+
+  /** Outcome of delivering a login link. */
+  enum Delivery { IN_CHAT, PRIVATE, BLOCKED }
+
+  Delivery deliver(AbsSender sender, String chatId, String chatTitle, boolean privateChat,
+                   long userId, String userName, String redirect) {
+    String token = auth.issueToken(userId, userName, chatId, redirect);
+    Keyboard keyboard = Keyboard.create().url("🛠 Открыть редактор", auth.loginUrl(token));
+    String text = "🛠 <b>Редактор скриптов</b>\nОдноразовая ссылка для входа, действует 10 минут. "
+        + "Дальше вход сохранится на 30 дней. Не пересылайте её никому.";
+    if (privateChat) {
+      Telegram.send(sender, chatId, text, keyboard.build(), null);
+      return Delivery.IN_CHAT;
+    }
+    Message sent = Telegram.send(sender, String.valueOf(userId), text + "\nЧат: <b>"
+        + Html.escape(chatTitle == null ? chatId : chatTitle) + "</b>", keyboard.build(), null);
+    return sent == null ? Delivery.BLOCKED : Delivery.PRIVATE;
   }
 
   public ChatCommand web() {
@@ -26,34 +56,23 @@ public class WebCommands {
 
       @Override
       public String description() {
-        return "🛠 веб-редактор скриптов (вход по одноразовой ссылке)";
+        return "🛠 веб-редактор скриптов: подсветка, подсказки, тест-чат, ИИ";
       }
 
       @Override
       public void handle(CommandContext ctx) {
         if (!auth.configured()) {
-          ctx.reply("🛠 Веб-редактор не настроен: задайте BOT_WEB_URL (публичный https адрес бота)");
+          ctx.reply(NOT_CONFIGURED);
           return;
         }
-        String name = ctx.message().getFrom() == null ? "user"
-            : ctx.message().getFrom().getFirstName();
-        String token = auth.issueToken(ctx.userId(), name, ctx.chatId());
-        Keyboard keyboard = Keyboard.create().url("🛠 Открыть редактор", auth.loginUrl(token));
-        String text = "🛠 <b>Редактор скриптов</b>\nОдноразовая ссылка для входа, действует 10 минут."
-            + " Дальше вход сохранится на 30 дней. Не пересылайте её никому.";
-        if (ctx.isPrivate()) {
-          ctx.reply(text, keyboard.build());
-          return;
-        }
-        // a link in a group could be clicked by anyone: deliver it privately
-        Message sent = Telegram.send(ctx.sender(), String.valueOf(ctx.userId()),
-            text + "\nЧат: <b>" + ru.holyway.botplatform.telegram.ui.Html.escape(
-                ctx.message().getChat().getTitle()) + "</b>", keyboard.build(), null);
-        if (sent == null) {
-          ctx.reply("🔐 Не могу написать вам в личку. Откройте диалог с ботом, нажмите Start и "
-              + "повторите /web здесь.");
-        } else {
-          ctx.reply("🔐 Ссылка для входа в редактор отправлена вам в личные сообщения");
+        String name = ctx.message().getFrom() == null ? "user" : ctx.message().getFrom().getFirstName();
+        String title = ctx.message().getChat() == null ? null : ctx.message().getChat().getTitle();
+        switch (deliver(ctx.sender(), ctx.chatId(), title, ctx.isPrivate(), ctx.userId(), name,
+            "chat=" + ctx.chatId())) {
+          case PRIVATE -> ctx.reply("🔐 Ссылка для входа в редактор отправлена вам в личные сообщения");
+          case BLOCKED -> ctx.reply("🔐 Не могу написать вам в личку. Откройте диалог с ботом, "
+              + "нажмите Start и повторите /web здесь.");
+          default -> { }
         }
       }
     };
@@ -77,5 +96,35 @@ public class WebCommands {
         ctx.reply("🚪 Завершено веб-сессий: " + removed);
       }
     };
+  }
+
+  @Override
+  public Set<String> prefixes() {
+    return Set.of("web");
+  }
+
+  /** bp:web:c (chat), bp:web:s:&lt;scriptId&gt; (script). */
+  @Override
+  public void handle(CallbackQuery query, Message message, String[] parts, AbsSender sender) {
+    if (!auth.configured()) {
+      Telegram.answer(sender, query.getId(), NOT_CONFIGURED, true);
+      return;
+    }
+    String chatId = String.valueOf(message.getChatId());
+    String redirect = "chat=" + chatId;
+    if (parts.length > 3 && "s".equals(parts[2]) && parts[3].matches("[A-Za-z0-9]{1,20}")) {
+      redirect += "&script=" + parts[3];
+    }
+    boolean privateChat = message.getChat() != null && message.getChat().isUserChat();
+    Delivery delivery = deliver(sender, chatId, message.getChat() == null ? null
+            : message.getChat().getTitle(), privateChat, query.getFrom().getId(),
+        query.getFrom().getFirstName(), redirect);
+    switch (delivery) {
+      case PRIVATE -> Telegram.answer(sender, query.getId(),
+          "🔐 Ссылка для входа отправлена вам в личку", false);
+      case BLOCKED -> Telegram.answer(sender, query.getId(), "Не могу написать вам в личку: "
+          + "откройте диалог с ботом, нажмите Start и нажмите кнопку ещё раз", true);
+      default -> Telegram.answer(sender, query.getId(), "Ссылка ниже 👇", false);
+    }
   }
 }

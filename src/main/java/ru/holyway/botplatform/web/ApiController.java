@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import ru.holyway.botplatform.ai.AiAgentService;
 import ru.holyway.botplatform.ai.ScriptTestHarness;
+import ru.holyway.botplatform.command.ScriptDescriber;
 import ru.holyway.botplatform.command.ScriptViews;
 import ru.holyway.botplatform.config.BotProperties;
 import ru.holyway.botplatform.runtime.IsolatedScriptServices;
@@ -361,17 +362,11 @@ public class ApiController {
   private ScriptDto dto(LoadedScript s, Map<String, ScriptViews.Usage> usage, WebUser user) {
     ScriptRecord r = s.record();
     ScriptViews.Usage u = usage.get(r.id());
-    List<String> triggers = new ArrayList<>();
-    if (s.compiled() instanceof JsCompiledScript compiled) {
-      compiled.registrations().forEach(t -> triggers.add(t.kind()
-          + (t.detail().isBlank() ? "" : " " + t.detail())));
-    }
-    if (s.compiled() != null) {
-      s.compiled().schedules().stream().map(ScheduleSpec::description).forEach(triggers::add);
-    }
+    ScriptDescriber.Description description = ScriptDescriber.describe(s);
+    List<String> triggers = description.triggers();
     String status = s.loadError() != null ? "broken" : !s.active() ? "disabled"
         : s.scheduled() ? "scheduled" : "active";
-    return new ScriptDto(r.id(), r.chatId(), r.engine(), r.name(), r.feature(), r.title(),
+    return new ScriptDto(r.id(), r.chatId(), r.engine(), r.name(), r.feature(), description.title(),
         r.source(), r.enabled(), status, s.loadError(), s.legacyUnsafe(), r.ownerId(),
         r.origin(), r.createdAt(), r.updatedAt(), triggers,
         u == null ? 0 : u.executions(), u == null ? 0 : u.errors(),

@@ -191,9 +191,11 @@ public class ScriptListUi implements ChatCommand, CallbackHandler {
     Keyboard keyboard = Keyboard.create();
     for (int i = 0; i < scripts.size(); i++) {
       LoadedScript s = scripts.get(i);
-      text.append(ScriptViews.status(s)).append(' ').append(i + 1).append(". ")
-          .append(Html.escape(s.record().title())).append('\n');
+      text.append(line(i + 1, s)).append('\n');
       keyboard.button(ScriptViews.buttonLabel(i + 1, s), "bp:s:" + s.record().id()).row();
+    }
+    if (ScriptViews.webEnabled()) {
+      keyboard.button("🛠 Открыть в редакторе", "bp:web:c").row();
     }
     keyboard.button("🗑 Удалить фичу", "bp:F:" + hash).row()
         .button("« К списку", "bp:l:0").button("✖ Закрыть", "bp:x");
@@ -229,7 +231,7 @@ public class ScriptListUi implements ChatCommand, CallbackHandler {
         + removed + " скр.)\n\n" + page.text, page.keyboard.build());
   }
 
-  private record Page(String text, Keyboard keyboard) {
+  record Page(String text, Keyboard keyboard) {
   }
 
   Page page(String chatId, String query, int pageIndex) {
@@ -259,10 +261,18 @@ public class ScriptListUi implements ChatCommand, CallbackHandler {
           + "попросите <code>/ai</code> сделать фичу."
           : "\nНичего не найдено.");
     } else {
-      text.append("\nВыберите скрипт или фичу:");
       int from = current * PAGE_SIZE;
+      text.append('\n');
       for (int i = from; i < Math.min(entries.size(), from + PAGE_SIZE); i++) {
         Entry e = entries.get(i);
+        if (e.isGroup()) {
+          text.append("<b>").append(i + 1).append(".</b> 📦 <b>").append(Html.escape(e.feature()))
+              .append("</b> — ").append(e.scripts().size()).append(" скр.: ")
+              .append(Html.escape(Html.truncate(String.join("; ", e.scripts().stream()
+                  .map(x -> ScriptDescriber.describe(x).title()).toList()), 120))).append('\n');
+        } else {
+          text.append(line(i + 1, e.scripts().get(0))).append('\n');
+        }
         if (e.isGroup()) {
           keyboard.button("📦 " + Html.truncate(e.feature(), 40) + " (" + e.scripts().size() + ")",
               "bp:f:" + featureHash(e.feature()));
@@ -279,11 +289,29 @@ public class ScriptListUi implements ChatCommand, CallbackHandler {
           .button(current < pages - 1 ? "›" : "·", "bp:l:" + Math.min(pages - 1, current + 1))
           .row();
     }
+    if (ScriptViews.webEnabled()) {
+      keyboard.button("🛠 Открыть в редакторе", "bp:web:c");
+    }
     keyboard.button("✖ Закрыть", "bp:x");
     if (pages > 1 || query != null) {
       text.append("\n<i>Поиск: /list текст</i>");
     }
     return new Page(text.toString(), keyboard);
+  }
+
+  /** "3. ✅ «привет» → отвечает" plus the remaining triggers on a second line. */
+  static String line(int index, LoadedScript s) {
+    ScriptDescriber.Description d = ScriptDescriber.describe(s);
+    StringBuilder line = new StringBuilder("<b>").append(index).append(".</b> ")
+        .append(ScriptViews.status(s)).append(s.legacyUnsafe() ? "⚠️" : "").append(' ')
+        .append(Html.escape(Html.truncate(d.title(), 70)));
+    boolean named = s.record().name() != null && !s.record().name().isBlank();
+    List<String> extra = named ? d.triggers() : d.triggers().stream().skip(1).toList();
+    if (!extra.isEmpty()) {
+      line.append("\n      <i>").append(Html.escape(Html.truncate(String.join(", ", extra), 90)))
+          .append("</i>");
+    }
+    return line.toString();
   }
 
   /** Feature groups first, then ungrouped scripts in execution order. Search is flat. */

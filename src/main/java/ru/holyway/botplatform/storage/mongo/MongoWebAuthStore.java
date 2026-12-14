@@ -36,6 +36,7 @@ public class MongoWebAuthStore implements WebAuthStore {
   public void saveToken(String hash, LoginToken token) {
     mongo.insert(new Document("_id", hash).append("userId", token.userId())
         .append("userName", token.userName()).append("chatId", token.chatId())
+        .append("redirect", token.redirect())
         .append("expiresAt", Date.from(token.expiresAt())), TOKENS);
   }
 
@@ -47,7 +48,7 @@ public class MongoWebAuthStore implements WebAuthStore {
       return Optional.empty();
     }
     return Optional.of(new LoginToken(((Number) d.get("userId")).longValue(),
-        d.getString("userName"), d.getString("chatId"),
+        d.getString("userName"), d.getString("chatId"), d.getString("redirect"),
         d.get("expiresAt", Date.class).toInstant()));
   }
 
