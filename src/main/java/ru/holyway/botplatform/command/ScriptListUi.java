@@ -31,9 +31,11 @@ import java.util.Set;
 public class ScriptListUi implements ChatCommand, CallbackHandler {
 
   static final int PAGE_SIZE = 8;
+  static final int PAGE_SIZE_FULL = 4;
+  static final int CODE_PREVIEW = 350;
 
-  /** Search query of a list message; lost on restart, which only resets the filter. */
-  private record ListState(String query) {
+  /** Search query and view mode of a list message; lost on restart, which only resets them. */
+  private record ListState(String query, boolean full) {
   }
 
   /** A row of the list: a feature group or a single script. */
@@ -71,13 +73,13 @@ public class ScriptListUi implements ChatCommand, CallbackHandler {
     Page page = page(ctx.chatId(), query, 0);
     Message sent = ctx.send(page.text, page.keyboard.build());
     if (sent != null && query != null) {
-      states.put(key(ctx.chatId(), sent.getMessageId()), new ListState(query));
+      states.put(key(ctx.chatId(), sent.getMessageId()), new ListState(query, false));
     }
   }
 
   @Override
   public Set<String> prefixes() {
-    return Set.of("l", "s", "t", "d", "D", "c", "e", "f", "F", "G", "x");
+    return Set.of("l", "v", "s", "t", "d", "D", "c", "e", "f", "F", "G", "x");
   }
 
   @Override
@@ -92,7 +94,16 @@ public class ScriptListUi implements ChatCommand, CallbackHandler {
       case "x" -> Telegram.delete(sender, chatId, messageId);
       case "l" -> {
         ListState state = states.getIfPresent(key(chatId, messageId));
-        Page page = page(chatId, state == null ? null : state.query(), parseInt(arg));
+        Page page = page(chatId, state == null ? null : state.query(), parseInt(arg),
+            state != null && state.full());
+        Telegram.edit(sender, chatId, messageId, page.text, page.keyboard.build());
+      }
+      case "v" -> { // toggle "show in full"
+        ListState state = states.getIfPresent(key(chatId, messageId));
+        ListState next = new ListState(state == null ? null : state.query(),
+            state == null || !state.full());
+        states.put(key(chatId, messageId), next);
+        Page page = page(chatId, next.query(), 0, next.full());
         Telegram.edit(sender, chatId, messageId, page.text, page.keyboard.build());
       }
       case "f" -> showFeature(sender, chatId, messageId, arg);
@@ -195,7 +206,7 @@ public class ScriptListUi implements ChatCommand, CallbackHandler {
       keyboard.button(ScriptViews.buttonLabel(i + 1, s), "bp:s:" + s.record().id()).row();
     }
     if (ScriptViews.webEnabled()) {
-      keyboard.button("🛠 Открыть в редакторе", "bp:web:c").row();
+      keyboard.editor("🛠 Открыть в редакторе", chatId, null).row();
     }
     keyboard.button("🗑 Удалить фичу", "bp:F:" + hash).row()
         .button("« К списку", "bp:l:0").button("✖ Закрыть", "bp:x");
@@ -235,9 +246,16 @@ public class ScriptListUi implements ChatCommand, CallbackHandler {
   }
 
   Page page(String chatId, String query, int pageIndex) {
+    return page(chatId, query, pageIndex, false);
+  }
+
+  Page page(String chatId, String query, int pageIndex, boolean full) {
     List<LoadedScript> all = runtime.list(chatId);
-    List<Entry> entries = entries(all, query);
-    int pages = Math.max(1, (entries.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+    // the full view is flat: every script with its complete description and code
+    List<Entry> entries = full && query == null
+        ? all.stream().map(s -> new Entry(null, List.of(s))).toList() : entries(all, query);
+    int pageSize = full ? PAGE_SIZE_FULL : PAGE_SIZE;
+    int pages = Math.max(1, (entries.size() + pageSize - 1) / pageSize);
     int current = Math.min(Math.max(0, pageIndex), pages - 1);
     StringBuilder text = new StringBuilder("📜 <b>Скрипты чата</b> · ").append(all.size())
         .append(" шт.");
@@ -261,15 +279,17 @@ public class ScriptListUi implements ChatCommand, CallbackHandler {
           + "попросите <code>/ai</code> сделать фичу."
           : "\nНичего не найдено.");
     } else {
-      int from = current * PAGE_SIZE;
+      int from = current * pageSize;
       text.append('\n');
-      for (int i = from; i < Math.min(entries.size(), from + PAGE_SIZE); i++) {
+      for (int i = from; i < Math.min(entries.size(), from + pageSize); i++) {
         Entry e = entries.get(i);
         if (e.isGroup()) {
           text.append("<b>").append(i + 1).append(".</b> 📦 <b>").append(Html.escape(e.feature()))
               .append("</b> — ").append(e.scripts().size()).append(" скр.: ")
               .append(Html.escape(Html.truncate(String.join("; ", e.scripts().stream()
                   .map(x -> ScriptDescriber.describe(x).title()).toList()), 120))).append('\n');
+        } else if (full) {
+          text.append(fullLine(i + 1, e.scripts().get(0))).append('\n');
         } else {
           text.append(line(i + 1, e.scripts().get(0))).append('\n');
         }
@@ -289,14 +309,44 @@ public class ScriptListUi implements ChatCommand, CallbackHandler {
           .button(current < pages - 1 ? "›" : "·", "bp:l:" + Math.min(pages - 1, current + 1))
           .row();
     }
-    if (ScriptViews.webEnabled()) {
-      keyboard.button("🛠 Открыть в редакторе", "bp:web:c");
+    if (!entries.isEmpty()) {
+      keyboard.button(full ? "📋 Кратко" : "📖 Полностью", "bp:v");
     }
-    keyboard.button("✖ Закрыть", "bp:x");
+    if (ScriptViews.webEnabled()) {
+      keyboard.editor("🛠 Редактор", chatId, null);
+    }
+    keyboard.button("✖", "bp:x");
+    if (full) {
+      text.append("\n<i>«текст» — точное совпадение · «текст…» — начинается с · …текст… — "
+          + "содержит</i>");
+    }
     if (pages > 1 || query != null) {
       text.append("\n<i>Поиск: /list текст</i>");
     }
     return new Page(text.toString(), keyboard);
+  }
+
+  /** Complete description of a script with the beginning of its code. */
+  static String fullLine(int index, LoadedScript s) {
+    ScriptDescriber.Description d = ScriptDescriber.describe(s);
+    ScriptRecord r = s.record();
+    StringBuilder line = new StringBuilder("<b>").append(index).append(".</b> ")
+        .append(ScriptViews.status(s)).append(s.legacyUnsafe() ? "⚠️" : "").append(' ')
+        .append("<b>").append(Html.escape(d.title())).append("</b>")
+        .append(" · <code>#").append(r.id()).append("</code>\n");
+    if (!d.triggers().isEmpty()) {
+      line.append("🎯 ").append(Html.escape(String.join(", ", d.triggers()))).append('\n');
+    }
+    if (r.feature() != null) {
+      line.append("📦 ").append(Html.escape(r.feature())).append('\n');
+    }
+    if (s.loadError() != null) {
+      line.append("💥 ").append(Html.escape(Html.truncate(s.loadError(), 160))).append('\n');
+    }
+    String code = r.source().strip();
+    line.append("<pre>").append(Html.escape(code.length() > CODE_PREVIEW
+        ? code.substring(0, CODE_PREVIEW) + " …" : code)).append("</pre>");
+    return line.toString();
   }
 
   /** "3. ✅ «привет» → отвечает" plus the remaining triggers on a second line. */

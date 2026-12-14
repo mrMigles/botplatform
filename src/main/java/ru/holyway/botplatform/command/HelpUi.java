@@ -41,7 +41,7 @@ public class HelpUi implements ChatCommand, CallbackHandler {
 
   @Override
   public void handle(CommandContext ctx) {
-    ctx.send(section("main"), keyboard("main").build());
+    ctx.send(section("main"), keyboard("main", ctx.chatId()).build());
   }
 
   @Override
@@ -53,14 +53,14 @@ public class HelpUi implements ChatCommand, CallbackHandler {
   public void handle(CallbackQuery query, Message message, String[] parts, AbsSender sender) {
     String name = parts.length > 2 ? parts[2] : "main";
     Telegram.edit(sender, String.valueOf(message.getChatId()), message.getMessageId(),
-        section(name), keyboard(name).build());
+        section(name), keyboard(name, String.valueOf(message.getChatId())).build());
   }
 
-  Keyboard keyboard(String section) {
+  Keyboard keyboard(String section, String chatId) {
     Keyboard keyboard = Keyboard.create();
     if (!"main".equals(section)) {
       if ("web".equals(section) && ScriptViews.webEnabled()) {
-        keyboard.button("🛠 Получить ссылку на редактор", "bp:web:c").row();
+        keyboard.editor("🛠 Открыть редактор", chatId, null).row();
       }
       return keyboard.button("« Назад", "bp:h:main").button("✖ Закрыть", "bp:x");
     }
@@ -68,7 +68,7 @@ public class HelpUi implements ChatCommand, CallbackHandler {
         .button("📘 JS за 2 минуты", "bp:h:js").button("📗 Примеры", "bp:h:ex").row()
         .button("📜 Скрипты чата", "bp:l:0").button("📋 Все команды", "bp:h:cmd").row();
     if (ScriptViews.webEnabled()) {
-      keyboard.button("🛠 Открыть редактор", "bp:web:c").row();
+      keyboard.editor("🛠 Открыть редактор", chatId, null).row();
     }
     return keyboard.button("📙 Старый синтаксис v1", "bp:h:v1").button("✖ Закрыть", "bp:x");
   }
@@ -89,6 +89,7 @@ public class HelpUi implements ChatCommand, CallbackHandler {
           3️⃣ ставит фичу в чат и присылает карточку: что делает и как пользоваться
 
           • <b>Доработать</b> — ответьте на карточку фичи: <code>/ai добавь кнопку «ещё»</code>
+          • <b>С контекстом</b> — ответьте <code>/ai …</code> на стикер, фото или сообщение человека: ИИ возьмёт id стикера и пака, автора, текст. <code>/ai шли этот стикер, когда пишут «ору»</code>
           • <b>Откатить</b> — кнопка ↩️ на карточке
           • <b>Посмотреть код</b> — кнопка 📄 или /list
           Лимиты: 1 запрос в 2 минуты на человека, 50 в сутки на чат.""";
@@ -103,7 +104,7 @@ public class HelpUi implements ChatCommand, CallbackHandler {
           • 🧠 генерация фич и 🛠 исправление ошибок с ИИ
           • все скрипты чата: включить, выключить, переименовать, удалить
 
-          <b>Как открыть:</b> команда /web или кнопка ниже — бот пришлёт вам в личку одноразовую ссылку. Дальше вход сохраняется на 30 дней. Выйти везде — /web_logout.""";
+          <b>Как открыть:</b> кнопка «🛠 Редактор» под /list, под карточкой скрипта или ниже — редактор откроется сразу на нужном чате и скрипте, вход через Telegram, без паролей и ссылок. Вход живёт 30 дней, видны все чаты, где вы состоите. Выйти везде — /web_logout.""";
       case "js" -> """
           📘 <b>JavaScript за 2 минуты</b>
 

@@ -29,11 +29,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
     "bot.storage=memory",
     "bot.web.public-url=http://localhost",
     "bot.telegram.username=",
-    "bot.telegram.token=",
+    "bot.telegram.token=" + WebApiIntegrationTest.BOT_TOKEN,
     "management.health.mongo.enabled=false"})
 @AutoConfigureMockMvc
 class WebApiIntegrationTest {
 
+  static final String BOT_TOKEN = "123456:TEST-TOKEN";
   static final String GROUP = "-100777";
   static final long USER = 42;
 
@@ -124,10 +125,70 @@ class WebApiIntegrationTest {
     assertEquals(1, runtime.list(GROUP).size());
   }
 
+  java.util.Map<String, String> telegramFields(long authDate) {
+    java.util.Map<String, String> fields = new java.util.LinkedHashMap<>();
+    fields.put("id", String.valueOf(USER));
+    fields.put("first_name", "Вася");
+    fields.put("username", "vasya");
+    fields.put("auth_date", String.valueOf(authDate));
+    fields.put("hash", TelegramLoginVerifier.sign(BOT_TOKEN, fields));
+    return fields;
+  }
+
+  org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder tgLogin(
+      java.util.Map<String, String> fields) {
+    var request = get("/tg-login").param("chat", GROUP).param("script", "abc123");
+    fields.forEach(request::param);
+    return request;
+  }
+
   @Test
-  void chatsOutsideTheSessionAreForbidden() throws Exception {
+  void telegramLoginButtonSignsInAndOpensTheScript() throws Exception {
+    var fields = telegramFields(java.time.Instant.now().getEpochSecond());
+    MvcResult result = mvc.perform(tgLogin(fields))
+        .andExpect(status().isSeeOther())
+        .andExpect(header().string("Location", "/#chat=" + GROUP + "&script=abc123"))
+        .andReturn();
+    Cookie cookie = result.getResponse().getCookie(WebAuthService.COOKIE);
+    assertNotNull(cookie);
+    assertTrue(cookie.isHttpOnly());
+    mvc.perform(get("/api/me").cookie(cookie)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value(USER));
+    // the same signed URL again: fine in the browser that is already signed in ...
+    mvc.perform(tgLogin(fields).cookie(cookie)).andExpect(status().isSeeOther());
+    // ... but useless anywhere else
+    mvc.perform(tgLogin(fields)).andExpect(status().isGone());
+  }
+
+  @Test
+  void forgedOrStaleTelegramLoginIsRejected() throws Exception {
+    var forged = telegramFields(java.time.Instant.now().getEpochSecond());
+    forged.put("id", "1"); // signed for USER, claims another user
+    mvc.perform(tgLogin(forged)).andExpect(status().isForbidden())
+        .andExpect(header().doesNotExist("Set-Cookie"));
+    var stale = telegramFields(java.time.Instant.now().minusSeconds(7200).getEpochSecond());
+    mvc.perform(tgLogin(stale)).andExpect(status().isForbidden());
+    mvc.perform(get("/tg-login").param("chat", GROUP)).andExpect(status().isForbidden());
+  }
+
+  @Test
+  void oneTimeLinkPageSubmitsItself() throws Exception {
+    String token = auth.issueToken(USER, "Вася", GROUP);
+    mvc.perform(get("/auth").param("t", token)).andExpect(status().isOk())
+        .andExpect(content().string(containsString("/auth.js")));
+  }
+
+  @Test
+  void membershipNotTheLoginChatDecidesAccess() throws Exception {
     Cookie cookie = login();
+    // a member of another group sees it without a new login link
     mvc.perform(get("/api/chats/-100999/scripts").cookie(cookie))
+        .andExpect(status().isOk());
+    when(permissions.memberStatus(eq("-100999"), anyLong())).thenReturn("left");
+    mvc.perform(get("/api/chats/-100999/scripts").cookie(cookie))
+        .andExpect(status().isForbidden());
+    // private chats of other people are never visible to non-admins
+    mvc.perform(get("/api/chats/555/scripts").cookie(cookie))
         .andExpect(status().isForbidden());
     when(permissions.memberStatus(eq(GROUP), anyLong())).thenReturn("left");
     mvc.perform(get("/api/chats/" + GROUP + "/scripts").cookie(cookie))

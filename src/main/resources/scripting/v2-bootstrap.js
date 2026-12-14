@@ -108,9 +108,36 @@
     handlers.push({ match, fn, opts: handlerOptions(o) });
   }
 
+  // JS \b only knows Latin letters, so /\bкот\b/ never matches Russian text. Inside on.text
+  // patterns \b is rewritten to a Unicode-aware boundary; the original is kept when the
+  // rewritten pattern is invalid (identity escapes are stricter with the u flag).
+  const WORD = '[\\p{L}\\p{N}_]';
+  const BOUNDARY = '(?:(?<=' + WORD + ')(?!' + WORD + ')|(?<!' + WORD + ')(?=' + WORD + '))';
+
+  function unicodeBoundaries(re) {
+    const src = re.source;
+    if (src.indexOf('\\b') < 0 || re.flags.indexOf('u') >= 0 || re.flags.indexOf('v') >= 0) return re;
+    let out = '', inClass = false, changed = false;
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i];
+      if (c === '\\') {
+        const next = src[i + 1];
+        if (next === 'b' && !inClass) { out += BOUNDARY; changed = true; } else { out += c + (next === undefined ? '' : next); }
+        i++;
+        continue;
+      }
+      if (c === '[') inClass = true;
+      else if (c === ']') inClass = false;
+      out += c;
+    }
+    if (!changed) return re;
+    try { return new RegExp(out, re.flags + 'u'); } catch (e) { return re; }
+  }
+
   function textMatcher(pattern) {
     if (pattern instanceof RegExp) {
-      return text => { pattern.lastIndex = 0; return pattern.exec(text); };
+      const re = unicodeBoundaries(pattern);
+      return text => { re.lastIndex = 0; return re.exec(text); };
     }
     if (Array.isArray(pattern)) {
       const variants = pattern.map(p => String(p).trim().toLowerCase());
@@ -233,6 +260,7 @@
       json() { return JSON.parse(text); },
       select: css => host.cssSelect(text, String(css)),
       selectAll: css => JSON.parse(host.cssSelectAll(text, String(css))),
+      attr: (css, name) => host.cssAttr(text, String(css), String(name)),
       xpath: expression => host.xpath(text, String(expression))
     });
   }

@@ -132,7 +132,8 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
           • <code>/ai каждое утро в 9 по Москве присылай курс доллара</code>
           • <code>/ai викторина: /quiz задаёт вопрос с кнопками, ведёт счёт</code>
 
-          Чтобы доработать фичу — ответьте на её карточку новым <code>/ai ...</code>.""");
+          Чтобы доработать фичу — ответьте на её карточку новым <code>/ai ...</code>.
+          Ответьте <code>/ai ...</code> на любое сообщение (стикер, фото, сообщение человека) — ИИ возьмёт его id, стикерпак, автора и текст в контекст: <code>/ai отвечай этим стикером на «ку»</code>.""");
       return;
     }
     if (llm == null) {
@@ -339,9 +340,75 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
       }
       prompt.append("Return the complete new version (all scripts, v2 JavaScript).\n");
     }
+    if (target == null && ctx.replyTo() != null) {
+      String context = replyContext(ctx.replyTo());
+      if (!context.isEmpty()) {
+        prompt.append("\nThe request is a reply to this chat message; use its data (ids, sticker,"
+            + " user, text) where the request refers to it:\n").append(context);
+      }
+    }
     prompt.append("\nRequest from ").append(ctx.message().getFrom() == null ? "user"
         : ctx.message().getFrom().getFirstName()).append(":\n").append(request);
     return prompt.toString();
+  }
+
+  /** Facts about the replied-to message that a feature may need: ids, sticker, author, text. */
+  static String replyContext(Message m) {
+    StringBuilder out = new StringBuilder();
+    if (m.getFrom() != null) {
+      var u = m.getFrom();
+      out.append("- from: id=").append(u.getId())
+          .append(u.getUserName() == null ? "" : ", username=@" + u.getUserName())
+          .append(", name=").append(Objects.toString(u.getFirstName(), ""))
+          .append(u.getLastName() == null ? "" : " " + u.getLastName())
+          .append(Boolean.TRUE.equals(u.getIsBot()) ? " (bot)" : "").append('\n');
+    }
+    if (m.getForwardFrom() != null) {
+      out.append("- forwarded from: id=").append(m.getForwardFrom().getId())
+          .append(m.getForwardFrom().getUserName() == null ? ""
+              : ", username=@" + m.getForwardFrom().getUserName()).append('\n');
+    }
+    if (m.getMessageId() != null) {
+      out.append("- message id: ").append(m.getMessageId()).append('\n');
+    }
+    String text = m.getText() != null ? m.getText() : m.getCaption();
+    if (text != null && !text.isBlank()) {
+      out.append("- text: ").append(Html.truncate(text, 1500)).append('\n');
+    }
+    if (m.getSticker() != null) {
+      var st = m.getSticker();
+      out.append("- sticker: fileId=").append(st.getFileId())
+          .append(", emoji=").append(Objects.toString(st.getEmoji(), ""))
+          .append(", set=").append(Objects.toString(st.getSetName(), "none"))
+          .append(" (use chat.sendSticker(fileId) for this exact sticker or"
+              + " chat.sendRandomSticker(set, emoji) for the pack)\n");
+    }
+    if (m.getPhoto() != null && !m.getPhoto().isEmpty()) {
+      out.append("- photo fileId: ")
+          .append(m.getPhoto().get(m.getPhoto().size() - 1).getFileId()).append('\n');
+    }
+    if (m.getAnimation() != null) {
+      out.append("- animation (gif) fileId: ").append(m.getAnimation().getFileId()).append('\n');
+    }
+    if (m.getVideo() != null) {
+      out.append("- video fileId: ").append(m.getVideo().getFileId()).append('\n');
+    }
+    if (m.getVoice() != null) {
+      out.append("- voice fileId: ").append(m.getVoice().getFileId()).append('\n');
+    }
+    if (m.getAudio() != null) {
+      out.append("- audio fileId: ").append(m.getAudio().getFileId()).append('\n');
+    }
+    if (m.getDocument() != null) {
+      out.append("- document fileId: ").append(m.getDocument().getFileId())
+          .append(", name=").append(Objects.toString(m.getDocument().getFileName(), ""))
+          .append('\n');
+    }
+    if (m.getDice() != null) {
+      out.append("- dice: ").append(m.getDice().getEmoji()).append(' ')
+          .append(m.getDice().getValue()).append('\n');
+    }
+    return out.toString();
   }
 
   Attempt verify(String chatId, long userId, String answer) {

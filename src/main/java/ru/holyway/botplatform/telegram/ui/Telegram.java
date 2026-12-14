@@ -29,14 +29,30 @@ public final class Telegram {
   public static Message send(AbsSender sender, String chatId, String html,
                              InlineKeyboardMarkup keyboard, Integer replyTo) {
     try {
-      return sender.execute(SendMessage.builder().chatId(chatId)
-          .text(Html.truncate(html, MAX_TEXT)).parseMode(ParseMode.HTML)
-          .disableWebPagePreview(true).replyMarkup(keyboard).replyToMessageId(replyTo)
-          .allowSendingWithoutReply(true).build());
+      return doSend(sender, chatId, html, keyboard, replyTo);
     } catch (TelegramApiException e) {
+      if (EditorLinks.hasLoginButtons(keyboard)) {
+        try {
+          Message sent = doSend(sender, chatId, html, EditorLinks.withoutLoginButtons(keyboard),
+              replyTo);
+          EditorLinks.disable(e.getMessage());
+          return sent;
+        } catch (TelegramApiException retry) {
+          e = retry;
+        }
+      }
       LOGGER.warn("Could not send message to {}: {}", chatId, e.getMessage());
       return null;
     }
+  }
+
+  private static Message doSend(AbsSender sender, String chatId, String html,
+                                InlineKeyboardMarkup keyboard, Integer replyTo)
+      throws TelegramApiException {
+    return sender.execute(SendMessage.builder().chatId(chatId)
+        .text(Html.truncate(html, MAX_TEXT)).parseMode(ParseMode.HTML)
+        .disableWebPagePreview(true).replyMarkup(keyboard).replyToMessageId(replyTo)
+        .allowSendingWithoutReply(true).build());
   }
 
   public static Message send(AbsSender sender, String chatId, String html) {
@@ -46,14 +62,31 @@ public final class Telegram {
   public static void edit(AbsSender sender, String chatId, Integer messageId, String html,
                           InlineKeyboardMarkup keyboard) {
     try {
-      sender.execute(EditMessageText.builder().chatId(chatId).messageId(messageId)
-          .text(Html.truncate(html, MAX_TEXT)).parseMode(ParseMode.HTML)
-          .disableWebPagePreview(true).replyMarkup(keyboard).build());
+      try {
+        doEdit(sender, chatId, messageId, html, keyboard);
+      } catch (TelegramApiException e) {
+        if (!EditorLinks.hasLoginButtons(keyboard) || notModified(e)) {
+          throw e;
+        }
+        doEdit(sender, chatId, messageId, html, EditorLinks.withoutLoginButtons(keyboard));
+        EditorLinks.disable(e.getMessage());
+      }
     } catch (TelegramApiException e) {
       if (e.getMessage() == null || !e.getMessage().contains("message is not modified")) {
         LOGGER.warn("Could not edit message {} in {}: {}", messageId, chatId, e.getMessage());
       }
     }
+  }
+
+  private static void doEdit(AbsSender sender, String chatId, Integer messageId, String html,
+                             InlineKeyboardMarkup keyboard) throws TelegramApiException {
+    sender.execute(EditMessageText.builder().chatId(chatId).messageId(messageId)
+        .text(Html.truncate(html, MAX_TEXT)).parseMode(ParseMode.HTML)
+        .disableWebPagePreview(true).replyMarkup(keyboard).build());
+  }
+
+  private static boolean notModified(TelegramApiException e) {
+    return e.getMessage() != null && e.getMessage().contains("message is not modified");
   }
 
   public static void delete(AbsSender sender, String chatId, Integer messageId) {

@@ -23,6 +23,11 @@ public class WebConfiguration {
   }
 
   @Bean
+  public TelegramLoginVerifier telegramLoginVerifier(BotProperties properties) {
+    return new TelegramLoginVerifier(properties.telegram().token(), java.time.Duration.ofHours(1));
+  }
+
+  @Bean
   public AuthController.WebSettings webSettings(BotProperties properties) {
     return new AuthController.WebSettings(devMode(properties));
   }
@@ -43,9 +48,12 @@ public class WebConfiguration {
   }
 
   @Bean
-  public CommandPlugin webCommandPlugin(WebAuthService auth) {
+  public CommandPlugin webCommandPlugin(WebAuthService auth, BotProperties properties) {
     WebCommands commands = new WebCommands(auth);
     ru.holyway.botplatform.command.ScriptViews.setWebEnabled(auth.configured());
+    ru.holyway.botplatform.telegram.ui.EditorLinks.configure(
+        auth.configured() ? properties.web().baseUrl() : null,
+        properties.web().telegramLogin() && properties.telegram().configured());
     return router -> router.register(commands.web()).register(commands.logout())
         .registerCallbacks(commands);
   }

@@ -97,6 +97,23 @@ public class WebAuthService {
         Set.of(login.chatId())), login.redirect()));
   }
 
+  /**
+   * Login confirmed by Telegram (login button). Reuses the browser's session of the same user.
+   *
+   * @return raw session secret for the cookie
+   */
+  public String loginTelegram(long userId, String userName, String chatId, String currentSession) {
+    Optional<Session> existing = resolve(currentSession);
+    if (existing.isPresent() && existing.get().userId() == userId) {
+      if (chatId != null && !existing.get().chats().contains(chatId)) {
+        store.addChat(existing.get().hash(), chatId);
+        cache.invalidate(existing.get().hash());
+      }
+      return currentSession;
+    }
+    return createSession(userId, userName, chatId == null ? Set.of() : Set.of(chatId));
+  }
+
   public String createSession(long userId, String userName, Set<String> chats) {
     String secret = secret();
     Instant now = Instant.now();

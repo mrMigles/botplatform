@@ -55,3 +55,4 @@ bot:
     public-url: ${BOT_WEB_URL:}
     session-ttl: ${BOT_WEB_SESSION_TTL:30d}
     dev-login: ${BOT_WEB_DEV_LOGIN:false}
+    telegram-login: ${BOT_WEB_TELEGRAM_LOGIN:true}

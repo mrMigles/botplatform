@@ -6,6 +6,7 @@ import org.telegram.telegrambots.meta.bots.AbsSender;
 import ru.holyway.botplatform.command.CallbackHandler;
 import ru.holyway.botplatform.command.ChatCommand;
 import ru.holyway.botplatform.command.CommandContext;
+import ru.holyway.botplatform.telegram.ui.EditorLinks;
 import ru.holyway.botplatform.telegram.ui.Html;
 import ru.holyway.botplatform.telegram.ui.Keyboard;
 import ru.holyway.botplatform.telegram.ui.Telegram;
@@ -63,6 +64,13 @@ public class WebCommands implements CallbackHandler {
       public void handle(CommandContext ctx) {
         if (!auth.configured()) {
           ctx.reply(NOT_CONFIGURED);
+          return;
+        }
+        if (EditorLinks.loginButtons()) {
+          // a login button signs in whoever taps it, so it can stay in the group
+          ctx.reply("🛠 <b>Редактор скриптов</b>\nНажмите кнопку — редактор откроется сразу, вход "
+                  + "через Telegram. Видны все чаты, где вы состоите.",
+              Keyboard.create().editor("🛠 Открыть редактор", ctx.chatId(), null).build());
           return;
         }
         String name = ctx.message().getFrom() == null ? "user" : ctx.message().getFrom().getFirstName();

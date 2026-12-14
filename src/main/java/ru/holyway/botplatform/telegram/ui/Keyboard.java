@@ -30,6 +30,21 @@ public final class Keyboard {
     return this;
   }
 
+  /**
+   * "Open in the web editor": a Telegram login button when available (one tap, already signed
+   * in), otherwise a callback that sends a one-time link.
+   */
+  public Keyboard editor(String text, String chatId, String scriptId) {
+    String url = EditorLinks.loginUrl(chatId, scriptId);
+    if (url == null) {
+      return button(text, EditorLinks.fallbackData(scriptId));
+    }
+    row.add(InlineKeyboardButton.builder().text(text)
+        .loginUrl(org.telegram.telegrambots.meta.api.objects.LoginUrl.builder().url(url).build())
+        .build());
+    return this;
+  }
+
   public Keyboard row() {
     if (!row.isEmpty()) {
       rows.add(row);

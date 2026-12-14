@@ -73,6 +73,7 @@ const response = {
   header: ['f', '(name)', 'Заголовок ответа'],
   select: ['f', '(css)', 'Текст первого элемента по CSS'],
   selectAll: ['f', '(css)', 'Тексты всех элементов'],
+  attr: ['f', '(css, name)', 'Атрибут элемента: attr(\'meta[property="og:price"]\', \'content\')'],
   xpath: ['f', '(expr)', 'Текст по XPath'],
 };
 

@@ -36,7 +36,7 @@
 
 ## HTTP
 - `http.get(url, {headers})`, `http.post(url, тело, {headers})` — объект уходит как JSON
-- ответ: `r.ok`, `r.status`, `r.text`, `r.json()`, `r.select('css')`, `r.selectAll('css')`, `r.xpath('//…')`
+- ответ: `r.ok`, `r.status`, `r.text`, `r.json()`, `r.select('css')`, `r.selectAll('css')`, `r.attr('css', 'атрибут')`, `r.xpath('//…')`
 
 ## Утилиты
 - `random(1, 6)`, `pick(['a', 'b'])`, `time.now()`, `time.format(ms, 'HH:mm', 'Europe/Moscow')`, `time.hour(tz)`, `time.weekday(tz)`, `html.escape(s)`, `log(...)` — видно в тест-чате

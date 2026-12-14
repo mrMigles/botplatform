@@ -31,7 +31,10 @@
           <button class="btn" id="openExamples" type="button">📚 Примеры</button>
         </div>
         <button class="btn btn-ai hidden" id="aiCreate" type="button">🧠 Создать фичу с ИИ</button>
-        <div class="search"><input class="input" id="search" type="search" placeholder="Поиск по скриптам" autocomplete="off"></div>
+        <div class="search-row">
+          <div class="search"><input class="input" id="search" type="search" placeholder="Поиск по скриптам" autocomplete="off"></div>
+          <button class="btn btn-icon" id="fullView" type="button" title="Показывать полностью: все триггеры и начало кода" aria-pressed="false">📖</button>
+        </div>
       </div>
       <div class="script-list" id="scriptList"></div>
     </aside>
