@@ -269,7 +269,11 @@ class ScriptRuntimeTest {
     assertEquals(7, f.scripts.findById(s.record().id()).orElseThrow().ownerId());
     LoadedScript legacy = runtime.create(CHAT, J, "on.text('d', m => m.reply('d'))", 0, null,
         null, "chat");
-    assertEquals(0, runtime.replace(legacy.record().id(), "on.text('e', m => m.reply('e'))", 7)
+    // a legacy script without an author is adopted by whoever rewrites it
+    assertEquals(7, runtime.replace(legacy.record().id(), "on.text('e', m => m.reply('e'))", 7)
+        .record().ownerId());
+    // system edits (editor 0) keep the author
+    assertEquals(7, runtime.replace(legacy.record().id(), "on.text('f', m => m.reply('f'))", 0)
         .record().ownerId());
   }
 

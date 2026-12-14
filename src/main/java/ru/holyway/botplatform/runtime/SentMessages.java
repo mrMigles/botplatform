@@ -43,6 +43,16 @@ public final class SentMessages {
     return messageId;
   }
 
+  /** Whether a script (not a command, not a person) sent this message. */
+  public static boolean sentByScript(String chatId, long messageId) {
+    SentMessageStore target = store;
+    try {
+      return target != null && target.scriptFor(chatId, messageId).isPresent();
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
   public static void record(String chatId, long messageId) {
     String scriptId = CURRENT.get();
     SentMessageStore target = store;

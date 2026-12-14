@@ -237,6 +237,8 @@ public abstract class AbstractTelegramEntity {
     return s -> {
       try {
         SendMessage sendMessage = message.apply(s);
+        s.checkOwnChatAdmin(String.valueOf(entity().apply(s).getChatId()),
+            entity().apply(s).getMessageId());
 
         if (StringUtils.isNotEmpty(sendMessage.getText())) {
           s.sender()
@@ -299,6 +301,8 @@ public abstract class AbstractTelegramEntity {
   public Consumer<ScriptContext> delete() {
     return s -> {
       try {
+        s.checkOwnChatAdmin(String.valueOf(entity().apply(s).getChatId()),
+            entity().apply(s).getMessageId());
         s.sender()
             .execute(DeleteMessage.builder()
                 .messageId(entity().apply(s).getMessageId())

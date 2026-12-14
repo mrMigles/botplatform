@@ -125,6 +125,20 @@ public final class JsHost {
     }
   }
 
+  /**
+   * Admin actions in the script's own chat need an admin author, except on messages the scripts
+   * sent themselves (other chats are checked by {@link #action} already).
+   */
+  private void ownChatAdmin(String targetChat, Integer messageId) {
+    if (targetChat == null || !targetChat.equals(chatId)) {
+      return;
+    }
+    if (messageId != null && SentMessages.sentByScript(chatId, messageId)) {
+      return;
+    }
+    services.checkOwnChatAdmin(chatId, ownerId, null);
+  }
+
   private void action(String what, String targetChat, boolean admin) {
     requireHandle(what);
     if (++actions > services.maxActionsPerExecution()) {
@@ -176,12 +190,14 @@ public final class JsHost {
   public void editMessage(String chat, int messageId, String text, String optionsJson)
       throws Exception {
     action("Редактирование сообщений", chat, true);
+    ownChatAdmin(chat, messageId);
     gateway.edit(chat, messageId, text, options(optionsJson));
   }
 
   @HostAccess.Export
   public void deleteMessage(String chat, int messageId) throws Exception {
     action("Удаление сообщений", chat, true);
+    ownChatAdmin(chat, messageId);
     gateway.delete(chat, messageId);
   }
 
@@ -197,12 +213,14 @@ public final class JsHost {
   @HostAccess.Export
   public void pin(String chat, int messageId) throws Exception {
     action("Закрепление сообщений", chat, true);
+    ownChatAdmin(chat, null);
     gateway.pin(chat, messageId);
   }
 
   @HostAccess.Export
   public void setTitle(String chat, String title) throws Exception {
     action("Смена названия чата", chat, true);
+    ownChatAdmin(chat, null);
     gateway.setTitle(chat, title);
   }
 
@@ -252,8 +270,11 @@ public final class JsHost {
           if (data != null && data.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 64) {
             throw new IllegalArgumentException("data кнопки длиннее 64 байт: " + data);
           }
-          line.add(new ChatGateway.Button(text, data,
-              cell.hasNonNull("url") ? cell.get("url").asText() : null));
+          String url = cell.hasNonNull("url") ? cell.get("url").asText() : null;
+          if (url == null) {
+            ReservedCallbacks.check(data == null ? text : data);
+          }
+          line.add(new ChatGateway.Button(text, data, url));
         }
         if (!line.isEmpty()) {
           buttons.add(line);

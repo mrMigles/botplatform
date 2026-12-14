@@ -196,12 +196,16 @@ public class ScriptViews {
   }
 
   /**
-   * Author, chat admins, bot admins and anyone in a private chat may change a script. Legacy
-   * scripts without a known owner keep the old rule: anyone.
+   * The author, Telegram administrators of the chat and the owner of a private chat may change a
+   * script. Legacy scripts without a known owner belong to the chat administrators.
    */
   public boolean canManage(LoadedScript s, String chatId, long userId, boolean privateChat) {
+    if (!s.record().chatId().equals(chatId)) {
+      return false; // buttons and replies act only on scripts of the chat they are used in
+    }
     long owner = s.record().ownerId();
-    return privateChat || owner == 0 || owner == userId || permissions.isChatAdmin(chatId, userId);
+    return privateChat || (owner != 0 && owner == userId)
+        || permissions.isChatAdmin(chatId, userId);
   }
 
   public PermissionService permissions() {

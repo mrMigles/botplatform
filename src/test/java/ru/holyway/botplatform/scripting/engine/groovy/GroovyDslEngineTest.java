@@ -53,6 +53,18 @@ class GroovyDslEngineTest {
         + "Math.floor(2.5), \"7\".toInteger()))))", 1, true));
   }
 
+  @Test
+  void expensiveOperationsStayAvailableOnScriptValues() {
+    for (String source : List.of(
+        "script().when(message.text.eq(number(5).multiply(3))).then(nothing())",
+        "script().when(message.text.eq(text(\"abc\").replaceAll(\"b\", \"x\"))).then(nothing())",
+        "script().when(message.text.matches(\"a.*\")).then(nothing())",
+        "script().when(any()).then(message.send(text(String.format(\"%.2f руб\", 5.0))))",
+        "script().when(any()).then(message.send(text(String.format(\"%5s|\", \"x\"))))")) {
+      assertDoesNotThrow(() -> engine.compileScript(source, 1, true), source);
+    }
+  }
+
   @TestFactory
   Stream<DynamicTest> attacksAreRejected() throws IOException {
     return corpus("v1-attack-scripts.txt").stream().map(source -> DynamicTest.dynamicTest(

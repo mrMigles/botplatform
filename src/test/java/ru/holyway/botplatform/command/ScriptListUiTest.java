@@ -218,10 +218,10 @@ class ScriptListUiTest {
   }
 
   @Test
-  void legacyScriptWithoutOwnerCanBeManagedByAnyone() throws Exception {
+  void legacyScriptWithoutOwnerBelongsToChatAdmins() throws Exception {
     LoadedScript s = h.create(NOTHING_SRC, 0, null);
     h.press(STRANGER, FIRST_ID, "bp:t:" + s.record().id());
-    assertFalse(h.runtime.find(s.record().id()).orElseThrow().record().enabled());
+    assertTrue(h.runtime.find(s.record().id()).orElseThrow().record().enabled());
   }
 
   @Test

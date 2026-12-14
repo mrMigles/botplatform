@@ -79,6 +79,29 @@ public class ScriptContext {
     services.checkChatAccess(current, owner, targetChatId, admin);
   }
 
+  /**
+   * Admin actions in the script's own chat (delete/edit a message the scripts did not send,
+   * rename the chat) need an administrator author. Other chats: {@link #checkChatAccess}.
+   */
+  public void checkOwnChatAdmin(String chatId, Integer messageId) {
+    String current = message.messageEntity.getChatId();
+    if (chatId == null || !chatId.equals(current)) {
+      return;
+    }
+    if (messageId != null
+        && ru.holyway.botplatform.runtime.SentMessages.sentByScript(chatId, messageId)) {
+      return;
+    }
+    long owner = script != null ? script.getOwner() : 0;
+    if (services == null) {
+      if (owner == 0) {
+        return; // legacy unit tests and tools without services
+      }
+      throw new SecurityException("Действие доступно только скриптам администраторов чата");
+    }
+    services.checkOwnChatAdmin(current, owner, script != null ? script.getStringScript() : null);
+  }
+
   public int actionsUsed() {
     return actions;
   }

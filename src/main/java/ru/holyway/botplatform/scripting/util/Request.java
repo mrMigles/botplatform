@@ -187,7 +187,7 @@ public class Request {
 
       Pattern pattern = Pattern.compile("^(.)*(" + startTag + ")(.*)(" + endTag + ")(.)*$", Pattern.MULTILINE);
 
-      Matcher m = pattern.matcher(response.replaceAll(" ", "_"));
+      Matcher m = SafeRegex.matcher(pattern, response.replace(" ", "_"));
       if (m.find()) {
         return m.group(3).replaceAll("_", " ");
       } else {

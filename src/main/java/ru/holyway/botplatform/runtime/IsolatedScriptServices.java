@@ -72,6 +72,11 @@ public class IsolatedScriptServices implements ScriptServices {
   }
 
   @Override
+  public void checkOwnChatAdmin(String chatId, long ownerId, String source) {
+    // test runs act on a recording gateway only
+  }
+
+  @Override
   public int maxActionsPerExecution() {
     return maxActions;
   }

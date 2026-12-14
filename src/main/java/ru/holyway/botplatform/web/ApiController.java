@@ -415,6 +415,9 @@ public class ApiController {
   }
 
   private void requireView(WebUser user, String chatId) {
+    if (!WebAccess.canonicalChatId(chatId)) {
+      throw new ApiException(HttpStatus.BAD_REQUEST, "Неверный id чата");
+    }
     if (!access.canView(user, chatId)) {
       throw new ApiException(HttpStatus.FORBIDDEN, "Нет доступа к этому чату");
     }

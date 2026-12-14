@@ -612,6 +612,15 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
             "Удалить или вернуть фичу может автор запроса или администратор чата", true);
         return;
       }
+      boolean admin = privateChat || permissions.isChatAdmin(chatId, userId);
+      if (!admin && created.stream().map(runtime::find).flatMap(java.util.Optional::stream)
+          .anyMatch(s -> s.record().ownerId() != userId
+              || !s.record().chatId().equals(chatId))) {
+        // a script of the feature was since taken over (re-saved) by someone else
+        Telegram.answer(sender, query.getId(), "Скрипты этой фичи уже изменил другой "
+            + "участник — удалить их может только администратор чата", true);
+        return;
+      }
       int removed = 0;
       for (String scriptId : created) {
         if (runtime.delete(scriptId)) {

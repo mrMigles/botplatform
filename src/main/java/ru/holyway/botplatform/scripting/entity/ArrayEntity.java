@@ -61,11 +61,11 @@ public class ArrayEntity {
 
 
   public static ArrayEntity array(Function<ScriptContext, String> message, String spliterator) {
-    return new ArrayEntity(scriptContext -> Arrays.asList(message.apply(scriptContext).split(spliterator)));
+    return new ArrayEntity(scriptContext -> Arrays.asList(ru.holyway.botplatform.scripting.util.SafeRegex.split(message.apply(scriptContext), spliterator)));
   }
 
   public static ArrayEntity array(String array, String spliterator) {
-    return new ArrayEntity(scriptContext -> Arrays.asList(array.split(spliterator)));
+    return new ArrayEntity(scriptContext -> Arrays.asList(ru.holyway.botplatform.scripting.util.SafeRegex.split(array, spliterator)));
   }
 
   public static ArrayEntity array() {

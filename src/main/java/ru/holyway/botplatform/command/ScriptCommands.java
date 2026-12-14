@@ -217,7 +217,11 @@ public class ScriptCommands implements CallbackHandler {
       }
       LoadedScript script = runtime.find(scriptId).orElse(null);
       if (script == null) {
-        ctx.reply("Это сообщение отправил скрипт #" + scriptId + ", но его уже удалили.");
+        ctx.reply("Это сообщение отправил скрипт, но его уже удалили.");
+        return;
+      }
+      if (!script.record().chatId().equals(ctx.chatId())) {
+        ctx.reply("Это сообщение прислал скрипт из другого чата — его можно посмотреть только там.");
         return;
       }
       sendCard(ctx, script);
