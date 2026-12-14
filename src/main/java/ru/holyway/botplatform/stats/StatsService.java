@@ -108,7 +108,7 @@ public class StatsService {
     this.zone = zone;
   }
 
-  List<StatDelta> buckets(Period period) {
+  public List<StatDelta> buckets(Period period) {
     Instant from = Instant.now().minus(period.length).truncatedTo(ChronoUnit.HOURS);
     List<StatDelta> buckets = new ArrayList<>(store.range(from, Instant.now().plusSeconds(3600)));
     collector.pendingSnapshot().stream().filter(d -> !d.hour().isBefore(from))
@@ -127,7 +127,7 @@ public class StatsService {
       if (StatDelta.MESSAGES.equals(d.scriptId())) {
         messages += d.executions();
         active.add(d.chatId());
-      } else if (!StatDelta.AI.equals(d.scriptId())) {
+      } else if (!d.special()) {
         executions += d.executions();
         errors += d.errors();
         total += d.totalMillis();
@@ -162,7 +162,7 @@ public class StatsService {
       } else if (StatDelta.AI.equals(d.scriptId())) {
         ai[index] += d.executions();
         aiErrors[index] += d.errors();
-      } else {
+      } else if (!d.special()) {
         executions[index] += d.executions();
         errors[index] += d.errors();
       }

@@ -47,8 +47,9 @@ bot:
     api-key: ${AI_API_KEY:}
     model: ${AI_MODEL:}
     provider: ${AI_PROVIDER:openai}
-    user-cooldown: ${AI_USER_COOLDOWN:2m}
-    chat-daily-limit: ${AI_CHAT_DAILY_LIMIT:50}
+    user-cooldown: ${AI_USER_COOLDOWN:20s}
+    user-hourly-limit: ${AI_USER_HOURLY_LIMIT:10}
+    chat-daily-limit: ${AI_CHAT_DAILY_LIMIT:150}
     max-concurrent: ${AI_MAX_CONCURRENT:10}
     json-mode: ${AI_JSON_MODE:true}
   web:

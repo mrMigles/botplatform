@@ -21,6 +21,14 @@ public interface ScriptServices {
 
   int maxActionsPerExecution();
 
+  /**
+   * Chat secrets (/put in a group) are set by chat administrators; scripts written by ordinary
+   * members must not read them. Legacy scripts without an owner keep access.
+   */
+  default boolean mayReadChatSecrets(String chatId, long ownerId) {
+    return true;
+  }
+
   /** Human readable execution statistics of a chat (for the {@code metrics()} DSL function). */
   String metrics(String chatId);
 }

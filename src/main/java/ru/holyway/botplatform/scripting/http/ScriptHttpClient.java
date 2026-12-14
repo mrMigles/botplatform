@@ -178,12 +178,15 @@ public class ScriptHttpClient implements Closeable {
       }
       byte[] b = a.getAddress();
       if (a instanceof Inet6Address) {
-        return (b[0] & 0xfe) == 0xfc; // unique local fc00::/7
+        return (b[0] & 0xfe) == 0xfc // unique local fc00::/7
+            || (b[0] == 0x00 && b[1] == 0x64 && (b[2] & 0xff) == 0xff && (b[3] & 0xff) == 0x9b); // NAT64
       }
       int first = b[0] & 0xff;
       int second = b[1] & 0xff;
       return first == 0 || (first == 100 && second >= 64 && second <= 127) // CGNAT
-          || (first == 169 && second == 254);
+          || (first == 169 && second == 254)
+          || (first == 198 && (second == 18 || second == 19)) // benchmarking
+          || first >= 224; // multicast and reserved
     }
   }
 

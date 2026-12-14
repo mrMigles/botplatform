@@ -42,6 +42,12 @@ public class DefaultScriptServices implements ScriptServices {
   }
 
   @Override
+  public boolean mayReadChatSecrets(String chatId, long ownerId) {
+    return ownerId == 0 || chatId.equals(String.valueOf(ownerId))
+        || permissions.isChatAdmin(chatId, ownerId);
+  }
+
+  @Override
   public ChatKvStore kv() {
     return kv;
   }

@@ -15,8 +15,21 @@ public interface LlmClient {
     }
   }
 
+  /** Token accounting of one call; cost is in USD when the provider reports it, else 0. */
+  record Usage(long inputTokens, long outputTokens, double costUsd) {
+    public static final Usage NONE = new Usage(0, 0, 0);
+  }
+
+  record Completion(String text, Usage usage) {
+  }
+
   /** @return the model's text answer */
   String complete(String system, List<Turn> conversation) throws Exception;
+
+  /** The answer with token usage; providers that report usage override this. */
+  default Completion completeWithUsage(String system, List<Turn> conversation) throws Exception {
+    return new Completion(complete(system, conversation), Usage.NONE);
+  }
 
   /** Human readable provider/model, for logs and /stats. */
   String describe();

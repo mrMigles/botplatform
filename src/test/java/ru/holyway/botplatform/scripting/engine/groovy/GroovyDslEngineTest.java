@@ -46,6 +46,13 @@ class GroovyDslEngineTest {
         }));
   }
 
+  @Test
+  void pureJdkHelpersOfTheOldBlacklistStillCompile() {
+    assertDoesNotThrow(() -> engine.compileScript("script().when(any()).then(message.send("
+        + "text(\"n\").add(String.format('%d %d %s %d', Math.abs(-5), Math.max(1, 2), "
+        + "Math.floor(2.5), \"7\".toInteger()))))", 1, true));
+  }
+
   @TestFactory
   Stream<DynamicTest> attacksAreRejected() throws IOException {
     return corpus("v1-attack-scripts.txt").stream().map(source -> DynamicTest.dynamicTest(

@@ -44,6 +44,11 @@ public class AnthropicLlmClient implements LlmClient {
 
   @Override
   public String complete(String system, List<Turn> conversation) {
+    return completeWithUsage(system, conversation).text();
+  }
+
+  @Override
+  public Completion completeWithUsage(String system, List<Turn> conversation) {
     MessageCreateParams.Builder params = MessageCreateParams.builder()
         .model(model)
         .maxTokens(maxTokens)
@@ -64,10 +69,12 @@ public class AnthropicLlmClient implements LlmClient {
         && response.stopReason().get().equals(StopReason.REFUSAL)) {
       throw new IllegalStateException("Модель отказалась выполнять запрос");
     }
-    return response.content().stream()
+    String text = response.content().stream()
         .flatMap(block -> block.text().stream())
-        .map(text -> text.text())
+        .map(t -> t.text())
         .collect(Collectors.joining());
+    return new Completion(text, new Usage(response.usage().inputTokens(),
+        response.usage().outputTokens(), 0));
   }
 
   @Override

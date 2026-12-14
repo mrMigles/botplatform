@@ -139,7 +139,8 @@ public class ApiController {
                                  @PathVariable String chatId) {
     requireView(user, chatId);
     Map<String, ScriptViews.Usage> usage = views.usage24h(chatId);
-    return runtime.list(chatId).stream().map(s -> dto(s, usage, user)).toList();
+    return runtime.list(chatId).stream().filter(s -> access.canSee(user, s))
+        .map(s -> dto(s, usage, user)).toList();
   }
 
   @GetMapping("/scripts/{id}")
@@ -147,6 +148,10 @@ public class ApiController {
                           @PathVariable String id) {
     LoadedScript script = find(id);
     requireView(user, script.record().chatId());
+    if (!access.canSee(user, script)) {
+      throw new ApiException(HttpStatus.FORBIDDEN,
+          "Чужие скрипты видят только администраторы чата");
+    }
     return dto(script, views.usage24h(script.record().chatId()), user);
   }
 
@@ -154,7 +159,12 @@ public class ApiController {
   public List<Map<String, Object>> errors(@RequestAttribute(WebUser.ATTRIBUTE) WebUser user,
                                           @PathVariable String chatId) {
     requireView(user, chatId);
-    return errors.recent(chatId, 50).stream().map(e -> {
+    boolean chatAdmin = access.isChatAdmin(user, chatId);
+    java.util.Set<String> own = runtime.list(chatId).stream()
+        .filter(s -> s.record().ownerId() == user.id()).map(s -> s.record().id())
+        .collect(java.util.stream.Collectors.toSet());
+    return errors.recent(chatId, 50).stream()
+        .filter(e -> chatAdmin || own.contains(e.scriptId())).map(e -> {
       Map<String, Object> item = new LinkedHashMap<>();
       item.put("scriptId", e.scriptId());
       item.put("title", e.scriptTitle());
@@ -197,7 +207,7 @@ public class ApiController {
     requireManage(user, script);
     LoadedScript updated = script;
     if (body.source() != null && !body.source().strip().equals(script.record().source())) {
-      updated = runtime.replace(id, body.source());
+      updated = runtime.replace(id, body.source(), user.id());
     }
     if (!eq(blank(body.name()), script.record().name())
         || !eq(blank(body.feature()), script.record().feature())) {
@@ -268,12 +278,14 @@ public class ApiController {
                                         @RequestBody PlaygroundRequest body) {
     requireView(user, chatId);
     Map<String, Object> result = new LinkedHashMap<>();
-    String key = user.session().hash() + "|" + chatId;
+    String key = user.session().hash() + "|" + chatId + "|" + access.isChatAdmin(user, chatId);
     if (body.reset()) {
       playgrounds.invalidate(key);
     }
+    // chat secrets are readable in the test chat only by chat administrators
+    boolean chatAdmin = access.isChatAdmin(user, chatId);
     IsolatedScriptServices services = playgrounds.get(key, k -> new IsolatedScriptServices(
-        secrets, properties.scripts().maxActionsPerExecution(), http));
+        chatAdmin ? secrets : null, properties.scripts().maxActionsPerExecution(), http));
     JsCompiledScript compiled;
     try {
       compiled = compileJs(chatId, user.id(), body.source() == null ? "" : body.source());

@@ -31,7 +31,10 @@ public class SecretChatStorage {
 
   private String lookup(ScriptContext ctx, String key) {
     SecretStore store = ctx.hasServices() ? ctx.services().secrets() : fallback;
-    String value = store.get(ctx.message.messageEntity.getChatId(), key);
+    String chatId = ctx.message.messageEntity.getChatId();
+    long owner = ctx.script == null ? 0 : ctx.script.getOwner();
+    boolean chatScope = !ctx.hasServices() || ctx.services().mayReadChatSecrets(chatId, owner);
+    String value = chatScope ? store.get(chatId, key) : null;
     if (value == null && ctx.script != null && ctx.script.getOwner() != 0) {
       value = store.get(String.valueOf(ctx.script.getOwner()), key);
     }

@@ -101,12 +101,14 @@ public record BotProperties(
       @DefaultValue("true") boolean jsonMode,
       @DefaultValue("8000") int maxOutputTokens,
       @DefaultValue("180s") Duration requestTimeout,
-      /* One request per user per this period. */
-      @DefaultValue("2m") Duration userCooldown,
+      /* Minimal pause between two requests of one user (protects from double taps). */
+      @DefaultValue("20s") Duration userCooldown,
       /* Requests per chat per rolling 24 hours. */
-      @DefaultValue("50") int chatDailyLimit,
+      @DefaultValue("150") int chatDailyLimit,
       /* Requests processed at the same time over the whole bot. */
-      @DefaultValue("10") int maxConcurrent) {
+      @DefaultValue("10") int maxConcurrent,
+      /* Requests per user per rolling hour. */
+      @DefaultValue("10") int userHourlyLimit) {
 
     public boolean configured() {
       return !baseUrl.isBlank() && !model.isBlank();

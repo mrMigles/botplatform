@@ -40,7 +40,7 @@ public class JsScriptEngineTest {
             new BotProperties.Http(Duration.ofSeconds(1), Duration.ofSeconds(1), 1000, false)),
         new BotProperties.Ha(false, "", Duration.ofSeconds(30), Duration.ofSeconds(10)),
         new BotProperties.Ai("", "", "", "openai", 3, true, 1000, Duration.ofSeconds(10),
-            Duration.ofMinutes(10), 10, 2),
+            Duration.ofMinutes(10), 10, 2, 10),
         new BotProperties.Web("http://localhost:8080", Duration.ofDays(30), Duration.ofMinutes(10), false, true));
   }
 
@@ -102,6 +102,29 @@ public class JsScriptEngineTest {
     assertEquals("Привет, Вася!", action.text());
     assertEquals(7, action.options().replyTo());
     assertEquals(HandleResult.SKIPPED, run(script, message("привет всем")));
+  }
+
+  @Test
+  void chatSecretsAreHiddenFromScriptsOfOrdinaryMembers() throws Exception {
+    JsCompiledScript script = compile("on.text('s', m => m.reply(String(secrets.get('KEY'))))");
+    ru.holyway.botplatform.storage.memory.MemorySecretStore store =
+        new ru.holyway.botplatform.storage.memory.MemorySecretStore();
+    store.put(CHAT, "KEY", "chat-value");
+    boolean[] admin = {false};
+    services = new IsolatedScriptServices(store, 10) {
+      @Override
+      public boolean mayReadChatSecrets(String chatId, long ownerId) {
+        return admin[0];
+      }
+    };
+    run(script, message("s"));
+    admin[0] = true;
+    run(script, message("s"));
+    store.put("42", "KEY", "personal-value");
+    admin[0] = false;
+    run(script, message("s"));
+    assertEquals(List.of("null", "chat-value", "personal-value"), gateway.actions().stream()
+        .map(RecordingChatGateway.Action::text).toList());
   }
 
   @Test

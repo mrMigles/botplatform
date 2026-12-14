@@ -216,12 +216,25 @@ public class ScriptRuntime {
   /** Replaces the source of an existing script (edit). */
   public synchronized LoadedScript replace(String id, String newSource)
       throws ScriptCompileException, LimitExceededException {
+    return replace(id, newSource, 0);
+  }
+
+  /**
+   * Edit by a known user. When somebody other than the author rewrites the code, the script
+   * becomes theirs: code written by one person must never run with the personal secrets of
+   * another (secrets are looked up in the owner's private scope).
+   */
+  public synchronized LoadedScript replace(String id, String newSource, long editorId)
+      throws ScriptCompileException, LimitExceededException {
     LoadedScript current = byId.get(id);
     if (current == null) {
       throw new IllegalArgumentException("Скрипт не найден");
     }
     validate(current.record.chatId(), newSource, id);
     ScriptRecord record = current.record.withSource(newSource.strip(), now());
+    if (editorId != 0 && record.ownerId() != 0 && record.ownerId() != editorId) {
+      record = record.withOwner(editorId);
+    }
     CompiledScript compiled = engine(record.engine()).compile(record, true);
     store.update(record);
     LoadedScript loaded = new LoadedScript(record, compiled, null, current.sequence);

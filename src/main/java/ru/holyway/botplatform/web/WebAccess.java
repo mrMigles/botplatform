@@ -16,10 +16,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Authorization of the web editor. A user sees every chat where they are a member right now
- * (checked with Telegram, cached) and their private chat; bot admins see every chat. Changing a
- * script follows the same rules as in the chat: author, chat administrator, bot admin or
- * private chat.
+ * Authorization of the web editor. Everybody, bot admins included, sees only the chats where they
+ * are a member right now (checked with Telegram, cached) and their own private chat. Inside a
+ * chat, its administrators (and bot admins who are members) see and manage every script; other
+ * members see and manage only scripts they wrote, and may create new ones.
  */
 public class WebAccess {
 
@@ -55,18 +55,17 @@ public class WebAccess {
   }
 
   /**
-   * Every chat with scripts (or known to the bot) where the user is a member right now; bot
-   * admins see all of them. Membership lookups run in parallel and are cached.
+   * Every chat with scripts (or known to the bot) where the user is a member right now.
+   * Membership lookups run in parallel and are cached.
    */
   public List<ChatView> chats(WebUser user) {
     Set<String> ids = new LinkedHashSet<>(user.session().chats());
     ids.add(String.valueOf(user.id()));
     runtime.all().forEach(s -> ids.add(s.record().chatId()));
     chats.all().forEach(c -> ids.add(c.chatId()));
-    boolean admin = isBotAdmin(user);
     List<CompletableFuture<ChatView>> views = new ArrayList<>();
     for (String id : ids) {
-      views.add(CompletableFuture.supplyAsync(() -> view(user, id, admin), LOOKUPS));
+      views.add(CompletableFuture.supplyAsync(() -> view(user, id), LOOKUPS));
     }
     List<ChatView> result = new ArrayList<>();
     for (CompletableFuture<ChatView> view : views) {
@@ -80,13 +79,15 @@ public class WebAccess {
     return result;
   }
 
-  private ChatView view(WebUser user, String id, boolean admin) {
+  private ChatView view(WebUser user, String id) {
     boolean own = id.equals(String.valueOf(user.id()));
-    if (!admin && !own && !isMember(user, id)) {
+    if (!canView(user, id)) {
       return null;
     }
-    int scripts = runtime.list(id).size();
-    if (own && scripts == 0 && !admin && !user.session().chats().contains(id)) {
+    boolean chatAdmin = isChatAdmin(user, id);
+    int scripts = chatAdmin ? runtime.list(id).size()
+        : (int) runtime.list(id).stream().filter(s -> s.record().ownerId() == user.id()).count();
+    if (own && scripts == 0 && !user.session().chats().contains(id)) {
       return null;
     }
     ChatInfo info = chats.find(id).orElse(null);
@@ -96,26 +97,38 @@ public class WebAccess {
         : info.title();
     String type = info != null && info.type() != null ? info.type()
         : id.startsWith("-") ? "group" : "private";
-    return new ChatView(id, own ? "Личный чат" : title, type, isChatAdmin(user, id), scripts);
+    return new ChatView(id, own ? "Личный чат" : title, type, chatAdmin, scripts);
   }
 
-  /** Bot admins, the owner of a private chat and current members of a group. */
+  /**
+   * The owner of a private chat and current members of a group. Being a bot admin does not open
+   * chats the admin is not in.
+   */
   public boolean canView(WebUser user, String chatId) {
-    return isBotAdmin(user) || chatId.equals(String.valueOf(user.id())) || isMember(user, chatId);
+    return trustAll || chatId.equals(String.valueOf(user.id())) || isMember(user, chatId);
   }
 
   private boolean isMember(WebUser user, String chatId) {
     return chatId.startsWith("-") && MEMBER.contains(permissions.memberStatus(chatId, user.id()));
   }
 
+  /** Full view of a chat the user can open: Telegram administrators, private chat, bot admins. */
   public boolean isChatAdmin(WebUser user, String chatId) {
-    return isBotAdmin(user) || permissions.isChatAdmin(chatId, user.id());
+    return canView(user, chatId)
+        && (trustAll || permissions.isChatAdmin(chatId, user.id()));
+  }
+
+  /**
+   * The whole chat (every script, all errors, chat secrets in the test chat) is visible to chat
+   * administrators and bot admins; other members see and change only their own scripts.
+   */
+  public boolean canSee(WebUser user, LoadedScript script) {
+    String chatId = script.record().chatId();
+    return canView(user, chatId)
+        && (script.record().ownerId() == user.id() || isChatAdmin(user, chatId));
   }
 
   public boolean canManage(WebUser user, LoadedScript script) {
-    String chatId = script.record().chatId();
-    long owner = script.record().ownerId();
-    return canView(user, chatId) && (owner == 0 || owner == user.id()
-        || isChatAdmin(user, chatId));
+    return canSee(user, script);
   }
 }

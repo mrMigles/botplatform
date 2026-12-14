@@ -81,7 +81,8 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
     this.engine = engine;
     this.runtime = runtime;
     this.requests = requests;
-    this.harness = new ScriptTestHarness(secrets, properties.scripts().maxActionsPerExecution());
+    // tests never see real secrets: their output goes back to whoever asked the AI
+    this.harness = new ScriptTestHarness(null, properties.scripts().maxActionsPerExecution());
     this.permissions = permissions;
     this.stats = stats;
     this.views = views;
@@ -202,6 +203,10 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
       return "Не чаще одного запроса в " + human(settings.userCooldown())
           + ". Попробуйте позже.";
     }
+    if (cooldown && requests.countByUserSince(userId, now.minus(Duration.ofHours(1)))
+        >= settings.userHourlyLimit()) {
+      return "Лимит — " + settings.userHourlyLimit() + " запросов к ИИ в час. Попробуйте позже.";
+    }
     if (requests.countByChatSince(chatId, now.minus(Duration.ofDays(1)))
         >= settings.chatDailyLimit()) {
       return "Лимит чата — " + settings.chatDailyLimit() + " запросов в сутки исчерпан.";
@@ -285,7 +290,9 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
           : "🛠 Попытка " + iteration + "/" + settings.maxIterations()
           + ": исправляю ошибки (" + (attempt == null ? "" : attempt.passed() + "/"
           + attempt.results().size() + " тестов прошло") + ")…");
-      String answer = llm.complete(systemPrompt, conversation);
+      LlmClient.Completion completion = llm.completeWithUsage(systemPrompt, conversation);
+      stats.recordTokens(chatId, completion.usage());
+      String answer = completion.text();
       conversation.add(LlmClient.Turn.assistant(answer));
       attempt = verify(chatId, userId, answer);
       if (attempt.ok()) {

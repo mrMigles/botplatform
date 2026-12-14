@@ -153,7 +153,8 @@ class ScriptCommandsTest {
     String card = h.lastSent().getText();
     h.reply(ADMIN, card, "script().when(any()).then(message.send(\"by admin\"))");
     assertTrue(only().record().source().contains("by admin"));
-    assertEquals(OWNER, only().record().ownerId());
+    // the new code is the admin's: it must not run with the original author's personal secrets
+    assertEquals(ADMIN, only().record().ownerId());
   }
 
   @Test
