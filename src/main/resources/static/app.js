@@ -175,7 +175,9 @@ function showDiag(result) {
   } else {
     diag.className = 'diag error';
     const first = String(result.error || '').split('\n')[0].replace(/\s*\(строка \d+\)$/, '');
-    diag.innerHTML = `<span class="msg" title="${esc(result.error)}">${result.line ? `Строка ${result.line}: ` : ''}${esc(first)}</span>`;
+    diag.innerHTML = `<span class="msg" title="${esc(result.error)}">${result.line ? `Строка ${result.line}: ` : ''}${esc(first)}</span>`
+      + (state.me?.aiEnabled ? '<button class="btn btn-ai small" type="button" data-ai-fix>🛠 Исправить с ИИ</button>' : '');
+    state.lastProblem = 'Compilation error: ' + result.error;
     editor.setErrorLine(result.line);
   }
 }
@@ -425,7 +427,12 @@ async function send(event, label) {
     }
     renderActions(result);
     if (result.logs?.length) bubble('logs', esc(result.logs.join('\n'))).className = 'logs';
-    if (result.error) bubble('error', esc(result.error));
+    if (result.error) {
+      bubble('error', esc(result.error) + (state.me?.aiEnabled
+        ? '<br><button class="btn btn-ai small" type="button" data-ai-fix>🛠 Исправить с ИИ</button>' : ''));
+      state.lastProblem = `Runtime error when the chat sent ${JSON.stringify(event)}: ${result.error}`
+        + (result.logs?.length ? '\nlog:\n' + result.logs.join('\n') : '');
+    }
     else if (!result.handled) bubble('system', 'скрипт не отреагировал');
     else if (!result.actions.length) bubble('system', `обработано без ответа · ${result.millis} мс`);
     const store = result.store && Object.keys(result.store).length ? result.store : null;
@@ -479,7 +486,8 @@ async function loadErrors() {
   body.innerHTML = errors.map(e => `<div class="error-item">
       <div class="when">${new Date(e.at).toLocaleString('ru-RU')} · #${esc(e.scriptId)} ${esc(e.title || '')}</div>
       <div class="what">${esc(e.message)}</div>
-      ${state.scripts.some(s => s.id === e.scriptId) ? `<button class="btn" data-open="${esc(e.scriptId)}" type="button">Открыть скрипт</button>` : ''}
+      ${state.scripts.some(s => s.id === e.scriptId) ? `<button class="btn" data-open="${esc(e.scriptId)}" type="button">Открыть скрипт</button>
+        ${state.me?.aiEnabled ? `<button class="btn btn-ai small" data-fix-error="${esc(e.scriptId)}" data-message="${esc(e.message)}" type="button">🛠 Исправить с ИИ</button>` : ''}` : ''}
     </div>`).join('');
 }
 
@@ -516,6 +524,132 @@ function setView(view) {
   $('workspace').dataset.view = view;
   document.querySelectorAll('#mobileNav button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
   if (view === 'test' || view === 'docs') selectTab(view);
+}
+
+// ------------------------------------------------------------------ AI
+
+const AI_IDEAS = [
+  'отвечай «и тебе привет» на привет и шли случайный стикер',
+  '/quiz — викторина по столицам с кнопками и таблицей лидеров',
+  'каждый будний день в 10:00 по Москве пиши «доброе утро»',
+  'приветствуй новых участников по имени',
+  '/usd — курс доллара к рублю',
+  'удаляй сообщения со ссылками на казино и предупреждай автора',
+];
+const AI_STEPS = ['🧠 Пишу скрипт…', '🧪 Прогоняю тесты на тестовом чате…', '🛠 Исправляю найденные ошибки…',
+  '🔁 Проверяю ещё раз…', '✨ Почти готово…'];
+
+async function aiRun(body) {
+  const overlay = document.createElement('div');
+  overlay.className = 'overlay';
+  overlay.innerHTML = `<div class="modal small"><div class="modal-body"><div class="ai-progress">
+    <div class="spinner"></div><b>ИИ работает над скриптом</b><div class="step">${AI_STEPS[0]}</div>
+    <div class="hint">Обычно 20–90 секунд. Код проверяется тестами до того, как попадёт к вам.</div></div></div></div>`;
+  document.body.append(overlay);
+  let step = 0;
+  const timer = setInterval(() => {
+    step = Math.min(step + 1, AI_STEPS.length - 1);
+    overlay.querySelector('.step').textContent = AI_STEPS[step];
+  }, 9000);
+  try {
+    return await api('POST', `/chats/${encodeURIComponent(state.chatId)}/ai`, body);
+  } finally {
+    clearInterval(timer);
+    overlay.remove();
+  }
+}
+
+async function aiDialog(mode) {
+  const edit = mode === 'edit';
+  const html = `<form class="ai-form" id="aiForm">
+    <textarea class="input" id="aiPrompt" maxlength="2000" placeholder="${edit
+      ? 'Что изменить в текущем скрипте? Например: добавь кнопку «ещё вопрос»'
+      : 'Опишите, что должен делать бот: на какие сообщения реагировать, что отвечать, какие кнопки, расписание…'}"></textarea>
+    ${edit ? '' : `<div class="chips">${AI_IDEAS.map(i => `<button class="chip" type="button" data-idea="${esc(i)}">${esc(i)}</button>`).join('')}</div>`}
+    <div class="hint">${state.me.aiModel ? 'Модель: ' + esc(state.me.aiModel) + ' · ' : ''}результат откроется в редакторе — проверьте и сохраните.</div>
+    <div class="actions-row"><button class="btn btn-ai" type="submit">${edit ? '🧠 Изменить' : '🧠 Сгенерировать'}</button></div>
+  </form>`;
+  const overlayPromise = modal(edit ? '🧠 Изменить скрипт с ИИ' : '🧠 Новая фича с ИИ', html);
+  const form = document.getElementById('aiForm');
+  const prompt = document.getElementById('aiPrompt');
+  prompt.focus();
+  form.addEventListener('click', e => {
+    const idea = e.target.closest('[data-idea]');
+    if (idea) { prompt.value = idea.dataset.idea; prompt.focus(); }
+  });
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    const text = prompt.value.trim();
+    if (!text) { prompt.focus(); return; }
+    form.closest('.overlay').querySelector('[data-close]').click();
+    await overlayPromise;
+    try {
+      const result = await aiRun({ mode, prompt: text, engine: state.current?.engine, source: edit ? editor.value : null });
+      showAiResult(result, mode);
+    } catch (err) { handleError(err); }
+  });
+}
+
+async function aiFix(problem) {
+  if (!state.current) return;
+  try {
+    const result = await aiRun({ mode: 'fix', engine: state.current.engine, source: editor.value,
+      problem: problem || state.validation?.error || '', prompt: '' });
+    showAiResult(result, 'fix');
+  } catch (err) { handleError(err); }
+}
+
+function testsHtml(tests) {
+  if (!tests?.length) return '';
+  return `<div class="test-list">${tests.map(t => `<div class="t"><span>${t.passed ? '✅' : '❌'}</span>
+    <span>${esc(t.name)}</span>${t.passed ? '' : `<span class="d">${esc(t.details)}</span>`}</div>`).join('')}</div>`;
+}
+
+async function showAiResult(result, mode) {
+  const scripts = result.scripts || [];
+  const intoEditor = (mode === 'fix' || mode === 'edit') && scripts.length === 1 && state.current.engine === 'js';
+  if (result.ok && intoEditor) {
+    editor.replaceAll(scripts[0].code);
+    refreshDirty();
+    scheduleValidation();
+    setView('code');
+    toast(`ИИ ${mode === 'fix' ? 'исправил' : 'изменил'} скрипт за ${result.iterations} попыт. — проверьте и сохраните (Ctrl+Z вернёт как было)`, 'good');
+    return;
+  }
+  const passed = (result.tests || []).filter(t => t.passed).length;
+  const html = `<div class="ai-result">
+    <div>${result.ok ? '✅' : '⚠️'} <b>${esc(result.feature || 'Фича')}</b> · тесты ${passed}/${(result.tests || []).length} · попыток ${result.iterations}</div>
+    ${result.summary ? `<div class="summary">${esc(result.summary)}</div>` : ''}
+    ${result.ok ? '' : `<div class="bubble error">${esc(result.error || 'Не удалось добиться прохождения всех тестов. Можно открыть последний вариант и доработать вручную.')}</div>`}
+    ${testsHtml(result.tests)}
+    ${scripts.map((sc, i) => `<div class="ai-script"><div class="head"><b>${esc(sc.name || 'Скрипт ' + (i + 1))}</b>
+      <button class="btn" type="button" data-value="open:${i}">Открыть в редакторе</button></div>
+      <pre>${esc(sc.code)}</pre></div>`).join('')}
+    ${result.ok && scripts.length ? `<div class="actions-row"><button class="btn btn-ai" type="button" data-value="install">💾 Установить фичу${scripts.length > 1 ? ` (${scripts.length} скр.)` : ''}</button></div>` : ''}
+  </div>`;
+  const choice = await modal('🧠 Результат ИИ', html);
+  if (!choice) return;
+  if (choice.startsWith('open:')) {
+    const sc = scripts[Number(choice.slice(5))];
+    return newScript({ engine: 'js', title: sc.name, source: sc.code }).then(() => {
+      $('scriptFeature').value = result.feature || '';
+      refreshDirty();
+    });
+  }
+  if (choice === 'install') {
+    try {
+      let last = null;
+      for (const sc of scripts) {
+        last = await api('POST', `/chats/${encodeURIComponent(state.chatId)}/scripts`,
+          { engine: 'js', source: sc.code, name: sc.name, feature: scripts.length > 1 ? result.feature : (result.feature || null) });
+      }
+      state.dirty = false;
+      await loadScripts();
+      if (last) loadIntoEditor(last);
+      setHash();
+      toast(`Фича «${result.feature}» установлена в чат`, 'good');
+    } catch (err) { handleError(err); }
+  }
 }
 
 // ------------------------------------------------------------------ boot & auth
@@ -558,6 +692,7 @@ async function boot() {
     return handleError(e);
   }
   $('userName').textContent = state.me.name;
+  $('aiCreate').classList.toggle('hidden', !state.me.aiEnabled);
   $('avatar').textContent = (state.me.name || '?').trim()[0].toUpperCase();
   const chats = state.me.chats;
   if (!chats.length) {
@@ -607,6 +742,7 @@ $('engineSwitch').addEventListener('click', e => {
 $('moreBtn').addEventListener('click', e => showMenu(e.currentTarget, [
   [state.current?.enabled ? '⏸ Выключить' : '▶️ Включить', () => toggleEnabled().catch(handleError), !state.current?.id],
   ['🧪 Запустить тест', () => runCurrent()],
+  ...(state.me?.aiEnabled ? [['🧠 Изменить с ИИ…', () => aiDialog('edit')], ['🛠 Исправить с ИИ', () => aiFix(state.lastProblem)]] : []),
   ['📄 Дублировать', () => newScript({ ...state.current, title: (state.current.name || 'Скрипт') + ' (копия)', engine: state.current.engine, source: editor.value })],
   ['⬇️ Скачать файл', download],
   ['🗑 Удалить', () => deleteCurrent().catch(handleError), !state.current?.id],
@@ -617,10 +753,19 @@ $('userMenu').addEventListener('click', e => showMenu(e.currentTarget, [
   ['🚪 Выйти', async () => { await api('POST', '/logout').catch(() => {}); showLogin(); }],
 ]));
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => selectTab(t.dataset.tab)));
-$('tab-errors').addEventListener('click', e => {
+$('tab-errors').addEventListener('click', async e => {
   const b = e.target.closest('[data-open]');
   if (b) openScript(b.dataset.open).catch(handleError);
+  const fix = e.target.closest('[data-fix-error]');
+  if (fix) {
+    await openScript(fix.dataset.fixError).catch(handleError);
+    if (state.current?.id === fix.dataset.fixError) aiFix('Error in the chat log: ' + fix.dataset.message);
+  }
 });
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-ai-fix]')) aiFix(state.lastProblem);
+});
+$('aiCreate').addEventListener('click', () => aiDialog('new'));
 $('mobileNav').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (b) setView(b.dataset.view);

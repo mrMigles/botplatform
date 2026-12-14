@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import ru.holyway.botplatform.ai.AiAgentService;
 import ru.holyway.botplatform.ai.ScriptTestHarness;
 import ru.holyway.botplatform.command.ScriptViews;
 import ru.holyway.botplatform.config.BotProperties;
@@ -94,13 +95,16 @@ public class ApiController {
   private final SecretStore secrets;
   private final ScriptHttpClient http;
   private final BotProperties properties;
+  private final org.springframework.beans.factory.ObjectProvider<AiAgentService> ai;
   private final Cache<String, IsolatedScriptServices> playgrounds = Caffeine.newBuilder()
       .expireAfterAccess(Duration.ofMinutes(30)).maximumSize(2_000).build();
 
   public ApiController(ScriptRuntime runtime, WebAccess access, ScriptViews views,
                        ErrorLogStore errors, ExamplesCatalog examples, GroovyDslEngine groovy,
                        JsScriptEngine js, SecretStore secrets, ScriptHttpClient http,
-                       BotProperties properties) {
+                       BotProperties properties,
+                       org.springframework.beans.factory.ObjectProvider<AiAgentService> ai) {
+    this.ai = ai;
     this.runtime = runtime;
     this.access = access;
     this.views = views;
@@ -123,6 +127,9 @@ public class ApiController {
     result.put("botAdmin", access.isBotAdmin(user));
     result.put("chats", access.chats(user));
     result.put("expiresAt", user.session().expiresAt());
+    AiAgentService agent = ai.getIfAvailable();
+    result.put("aiEnabled", agent != null && agent.enabled());
+    result.put("aiModel", agent == null ? null : agent.model());
     return result;
   }
 

@@ -34,6 +34,9 @@ public class OpenAiCompatibleClient implements LlmClient {
     ObjectNode body = JSON.createObjectNode();
     body.put("model", settings.model());
     body.put("max_tokens", settings.maxOutputTokens());
+    if (settings.jsonMode()) {
+      body.putObject("response_format").put("type", "json_object");
+    }
     ArrayNode messages = body.putArray("messages");
     messages.addObject().put("role", "system").put("content", system);
     for (Turn turn : conversation) {
@@ -43,6 +46,7 @@ public class OpenAiCompatibleClient implements LlmClient {
     HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(url))
         .timeout(settings.requestTimeout())
         .header("Content-Type", "application/json")
+        .header("X-Title", "Telegram bot script agent")
         .POST(HttpRequest.BodyPublishers.ofString(body.toString()));
     if (!settings.apiKey().isBlank()) {
       request.header("Authorization", "Bearer " + settings.apiKey());

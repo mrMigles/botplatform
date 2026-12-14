@@ -46,8 +46,12 @@ on.command('usd', m => {
 | `BOT_WEB_URL` | публичный https-адрес для веб-редактора |
 | `SECRETS_KEY` | ключ шифрования секретов |
 | `AI_PROVIDER` (`openai`/`anthropic`), `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` | ИИ-агент |
-| `AI_USER_COOLDOWN`, `AI_CHAT_DAILY_LIMIT`, `AI_MAX_CONCURRENT` | троттлинг ИИ |
+| `AI_USER_COOLDOWN` (2m), `AI_CHAT_DAILY_LIMIT` (50), `AI_MAX_CONCURRENT` (10) | троттлинг ИИ; автоисправление в вебе не ждёт кулдаун |
+| `AI_JSON_MODE` (true) | `response_format: json_object` для OpenAI-совместимых API |
 | `HA_ENABLED`, `INSTANCE_ID` | несколько инстансов: Telegram опрашивает только лидер (lease в Mongo) |
+
+ИИ через OpenRouter: `AI_BASE_URL=https://openrouter.ai/api/v1`, `AI_MODEL=anthropic/claude-haiku-5.5`
+(дёшево и аккуратно следует формату) или `deepseek/deepseek-v4.1-flash` (самый дешёвый).
 
 Сборка: `./mvnw verify`. Образ: `docker build .`. Health check: `GET /status`.
 

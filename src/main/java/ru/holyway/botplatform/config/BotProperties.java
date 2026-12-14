@@ -97,14 +97,16 @@ public record BotProperties(
       /* "openai" (chat/completions) or "anthropic" (messages API). */
       @DefaultValue("openai") String provider,
       @DefaultValue("4") int maxIterations,
+      /* Ask OpenAI compatible endpoints for a JSON object answer (response_format). */
+      @DefaultValue("true") boolean jsonMode,
       @DefaultValue("8000") int maxOutputTokens,
       @DefaultValue("180s") Duration requestTimeout,
       /* One request per user per this period. */
-      @DefaultValue("10m") Duration userCooldown,
+      @DefaultValue("2m") Duration userCooldown,
       /* Requests per chat per rolling 24 hours. */
-      @DefaultValue("10") int chatDailyLimit,
+      @DefaultValue("50") int chatDailyLimit,
       /* Requests processed at the same time over the whole bot. */
-      @DefaultValue("2") int maxConcurrent) {
+      @DefaultValue("10") int maxConcurrent) {
 
     public boolean configured() {
       return !baseUrl.isBlank() && !model.isBlank();

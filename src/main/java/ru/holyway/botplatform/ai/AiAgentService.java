@@ -40,9 +40,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.SynchronousQueue;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -71,7 +68,9 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
   private final ScriptViews views;
   private final BotProperties.Ai settings;
   private final String systemPrompt;
-  private final ThreadPoolExecutor executor;
+  private final java.util.concurrent.ExecutorService executor;
+  /** Shared by the chat command and the web editor: at most maxConcurrent generations. */
+  private final java.util.concurrent.Semaphore slots;
   private final Set<Long> inFlightUsers = ConcurrentHashMap.newKeySet();
 
   public AiAgentService(LlmClient llm, JsScriptEngine engine, ScriptRuntime runtime,
@@ -88,13 +87,12 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
     this.views = views;
     this.settings = properties.ai();
     this.systemPrompt = loadPrompt();
-    int threads = Math.max(1, settings.maxConcurrent());
-    this.executor = new ThreadPoolExecutor(threads, threads, 1, TimeUnit.MINUTES,
-        new SynchronousQueue<>(), r -> {
-          Thread t = new Thread(r, "ai-agent");
-          t.setDaemon(true);
-          return t;
-        });
+    this.slots = new java.util.concurrent.Semaphore(Math.max(1, settings.maxConcurrent()));
+    this.executor = java.util.concurrent.Executors.newCachedThreadPool(r -> {
+      Thread t = new Thread(r, "ai-agent");
+      t.setDaemon(true);
+      return t;
+    });
   }
 
   static String loadPrompt() {
@@ -162,6 +160,11 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
       ctx.reply("⏳ Ваш предыдущий запрос ещё выполняется");
       return;
     }
+    if (!slots.tryAcquire()) {
+      inFlightUsers.remove(ctx.userId());
+      ctx.reply("⏳ Сейчас слишком много запросов к ИИ, попробуйте через минуту");
+      return;
+    }
     AiRequest stored = requests.insert(new AiRequest(null, ctx.chatId(), ctx.userId(), request,
         AiRequest.RUNNING, target == null ? null : target.feature(), null, 0, Instant.now(), null));
     Message status = ctx.reply("🧠 Думаю над фичей…" + (target != null
@@ -171,10 +174,12 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
         try {
           work(ctx, stored, request, target, status);
         } finally {
+          slots.release();
           inFlightUsers.remove(ctx.userId());
         }
       });
     } catch (RejectedExecutionException e) {
+      slots.release();
       inFlightUsers.remove(ctx.userId());
       requests.update(stored.finish(AiRequest.REJECTED, null, "busy", 0, Instant.now()));
       edit(ctx, status, "⏳ Сейчас слишком много запросов к ИИ, попробуйте через минуту");
@@ -182,12 +187,17 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
   }
 
   /** @return reason to refuse, or null when the request may proceed */
-  String throttle(String chatId, long userId) {
+  public String throttle(String chatId, long userId) {
+    return throttle(chatId, userId, true);
+  }
+
+  /** @param cooldown false for quick follow-ups (auto-fix): only the daily chat limit applies */
+  String throttle(String chatId, long userId, boolean cooldown) {
     if (permissions.isBotAdmin(userId)) {
       return null;
     }
     Instant now = Instant.now();
-    if (requests.countByUserSince(userId, now.minus(settings.userCooldown())) > 0) {
+    if (cooldown && requests.countByUserSince(userId, now.minus(settings.userCooldown())) > 0) {
       return "Не чаще одного запроса в " + human(settings.userCooldown())
           + ". Попробуйте позже.";
     }
@@ -239,44 +249,62 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
   // ------------------------------------------------------------------ the agent loop
 
   /** One generated candidate and its verification outcome. */
-  record Attempt(String feature, String summary, List<ScriptTestHarness.Unit> units,
+  public record Attempt(String feature, String summary, List<ScriptTestHarness.Unit> units,
                  List<ScriptTestHarness.Result> results, String error) {
 
-    boolean ok() {
+    public boolean ok() {
       return error == null && results.stream().allMatch(ScriptTestHarness.Result::passed);
     }
 
-    long passed() {
+    public long passed() {
       return results.stream().filter(ScriptTestHarness.Result::passed).count();
     }
+  }
+
+  /** Result of the generate → compile → test → fix loop. */
+  public record Generation(Attempt attempt, int iterations) {
+    public boolean ok() {
+      return attempt != null && attempt.ok();
+    }
+  }
+
+  /**
+   * The agent loop, independent of Telegram: asks the model, verifies the answer (compile +
+   * tests on a fake chat) and feeds failures back until it passes or iterations run out.
+   */
+  public Generation generate(String chatId, long userId, String userTurn,
+                             java.util.function.Consumer<String> progress) throws Exception {
+    List<LlmClient.Turn> conversation = new ArrayList<>();
+    conversation.add(LlmClient.Turn.user(userTurn));
+    Attempt attempt = null;
+    int iteration = 0;
+    while (iteration < settings.maxIterations()) {
+      iteration++;
+      progress.accept(iteration == 1 ? "🧠 Пишу скрипт…"
+          : "🛠 Попытка " + iteration + "/" + settings.maxIterations()
+          + ": исправляю ошибки (" + (attempt == null ? "" : attempt.passed() + "/"
+          + attempt.results().size() + " тестов прошло") + ")…");
+      String answer = llm.complete(systemPrompt, conversation);
+      conversation.add(LlmClient.Turn.assistant(answer));
+      attempt = verify(chatId, userId, answer);
+      if (attempt.ok()) {
+        break;
+      }
+      conversation.add(LlmClient.Turn.user(feedback(attempt)));
+    }
+    return new Generation(attempt, iteration);
   }
 
   private void work(CommandContext ctx, AiRequest stored, String request, Target target,
                     Message status) {
     long start = System.currentTimeMillis();
-    List<LlmClient.Turn> conversation = new ArrayList<>();
-    conversation.add(LlmClient.Turn.user(userPrompt(ctx, request, target)));
     Attempt attempt = null;
     int iteration = 0;
     try {
-      while (iteration < settings.maxIterations()) {
-        iteration++;
-        edit(ctx, status, iteration == 1 ? "🧠 Пишу скрипт…"
-            : "🛠 Попытка " + iteration + "/" + settings.maxIterations()
-            + ": исправляю ошибки (" + (attempt == null ? "" : attempt.passed() + "/"
-            + attempt.results().size() + " тестов прошло") + ")…");
-        String answer = llm.complete(systemPrompt, conversation);
-        conversation.add(LlmClient.Turn.assistant(answer));
-        attempt = verify(ctx.chatId(), ctx.userId(), answer);
-        if (attempt.ok()) {
-          break;
-        }
-        conversation.add(LlmClient.Turn.user(feedback(attempt)));
-        if (iteration < settings.maxIterations()) {
-          edit(ctx, status, "🧪 Тесты не прошли (" + attempt.passed() + "/"
-              + attempt.results().size() + "), исправляю…");
-        }
-      }
+      Generation generation = generate(ctx.chatId(), ctx.userId(),
+          userPrompt(ctx, request, target), text -> edit(ctx, status, text));
+      attempt = generation.attempt();
+      iteration = generation.iterations();
       if (attempt == null || !attempt.ok()) {
         fail(ctx, stored, status, iteration, attempt, start);
         return;
@@ -540,6 +568,109 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
       Telegram.edit(ctx.sender(), ctx.chatId(), status.getMessageId(), html,
           keyboard == null ? null : keyboard.build());
     }
+  }
+
+  // ------------------------------------------------------------------ web editor
+
+  public boolean enabled() {
+    return llm != null;
+  }
+
+  public String model() {
+    return llm == null ? null : llm.describe();
+  }
+
+  /** Raised when the request may not run now (throttling, busy, already running). */
+  public static final class Refused extends RuntimeException {
+    public Refused(String message) {
+      super(message);
+    }
+  }
+
+  /**
+   * Generation for the web editor: same throttling, slots and verification as /ai, but nothing
+   * is installed — the code goes to the editor for review.
+   *
+   * @param mode new (feature from description), edit (change current code) or fix (repair it)
+   */
+  public Generation generateForWeb(String chatId, String chatTitle, long userId, String userName,
+                                   String mode, String request, String engine, String source,
+                                   String problem) throws Exception {
+    if (llm == null) {
+      throw new Refused("ИИ не настроен: задайте AI_BASE_URL, AI_API_KEY и AI_MODEL");
+    }
+    String text = request == null ? "" : request.strip();
+    if (text.length() > MAX_REQUEST || (source != null && source.length() > 20_000)) {
+      throw new Refused("Слишком длинный запрос");
+    }
+    String denied = throttle(chatId, userId, !"fix".equals(mode));
+    if (denied != null) {
+      requests.insert(new AiRequest(null, chatId, userId, text, AiRequest.REJECTED, null, denied,
+          0, Instant.now(), Instant.now()));
+      throw new Refused(denied);
+    }
+    if (!inFlightUsers.add(userId)) {
+      throw new Refused("Ваш предыдущий запрос к ИИ ещё выполняется");
+    }
+    if (!slots.tryAcquire()) {
+      inFlightUsers.remove(userId);
+      throw new Refused("Сейчас слишком много запросов к ИИ, попробуйте через минуту");
+    }
+    long start = System.currentTimeMillis();
+    AiRequest stored = requests.insert(new AiRequest(null, chatId, userId,
+        "[web " + mode + "] " + (text.isEmpty() ? Html.truncate(problem, 200) : text),
+        AiRequest.RUNNING, null, null, 0, Instant.now(), null));
+    try {
+      Generation generation = generate(chatId, userId,
+          webTurn(chatId, chatTitle, userName, mode, text, engine, source, problem), s -> { });
+      Attempt a = generation.attempt();
+      requests.update(stored.finish(generation.ok() ? AiRequest.DONE : AiRequest.FAILED,
+          a == null ? null : a.feature(), "web " + mode, generation.iterations(), Instant.now()));
+      stats.recordAi(chatId, System.currentTimeMillis() - start, !generation.ok());
+      return generation;
+    } catch (Exception e) {
+      requests.update(stored.finish(AiRequest.FAILED, null, String.valueOf(e.getMessage()), 0,
+          Instant.now()));
+      stats.recordAi(chatId, System.currentTimeMillis() - start, true);
+      throw e;
+    } finally {
+      slots.release();
+      inFlightUsers.remove(userId);
+    }
+  }
+
+  String webTurn(String chatId, String chatTitle, String userName, String mode, String request,
+                 String engine, String source, String problem) {
+    StringBuilder prompt = new StringBuilder("Chat: ").append(chatTitle == null ? "chat" : chatTitle)
+        .append('\n');
+    List<String> features = runtime.list(chatId).stream().map(s -> s.record().feature())
+        .filter(Objects::nonNull).distinct().toList();
+    if (!features.isEmpty()) {
+      prompt.append("Features already installed (avoid conflicting commands): ")
+          .append(String.join(", ", features)).append('\n');
+    }
+    boolean groovy = ScriptRecord.ENGINE_GROOVY.equals(engine);
+    if (source != null && !source.isBlank() && !"new".equals(mode)) {
+      prompt.append("\nCurrent script (").append(groovy ? "v1 Groovy DSL" : "v2 JavaScript")
+          .append("):\n").append(source).append('\n');
+      if (groovy) {
+        prompt.append("Rewrite it as an equivalent v2 JavaScript script.\n");
+      }
+    }
+    if ("fix".equals(mode)) {
+      prompt.append("\nFix this script. Keep its behaviour, commands and texts; change only what is "
+          + "needed to make it work.\n");
+      if (problem != null && !problem.isBlank()) {
+        prompt.append("Problem observed:\n").append(Html.truncate(problem, 3000)).append('\n');
+      }
+    } else if ("edit".equals(mode)) {
+      prompt.append("\nModify the current script as requested. Return the complete new version.\n");
+    }
+    if (!request.isBlank()) {
+      prompt.append("\nRequest from ").append(userName == null ? "user" : userName).append(":\n")
+          .append(request);
+    }
+    return prompt.toString();
   }
 
   public void shutdown() {

@@ -197,6 +197,15 @@ export class CodeEditor {
     this.render();
   }
 
+  /** Replaces the whole text as one undoable edit (Ctrl+Z restores the previous code). */
+  replaceAll(text) {
+    this.input.focus();
+    this.input.setSelectionRange(0, this.input.value.length);
+    this.insert(text);
+    this.input.setSelectionRange(0, 0);
+    this.scroll.scrollTop = 0;
+  }
+
   setLanguage(language) { this.language = language; this.render(); }
 
   setErrorLine(line) { this.errorLine = line || null; this.render(); }
