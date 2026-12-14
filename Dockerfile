@@ -1,12 +1,12 @@
+# syntax=docker/dockerfile:1
 FROM maven:3.9.6-eclipse-temurin-21 AS builder
 WORKDIR /workspace
-
-COPY pom.xml mvnw mvnw.cmd ./
-COPY .mvn ./.mvn
-RUN chmod +x mvnw && ./mvnw -B -ntp -DskipTests dependency:go-offline
-
+# the image already ships Maven: no wrapper download (Maven Central rate limits CI with 429)
+ENV MAVEN_OPTS="-Daether.connector.http.retryHandler.count=5 -Daether.connector.http.retryHandler.serviceUnavailable=429,503"
+COPY pom.xml ./
+RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -DskipTests dependency:go-offline
 COPY src ./src
-RUN ./mvnw -B -ntp -DskipTests clean package
+RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -DskipTests package
 
 FROM eclipse-temurin:21-jre-alpine
 # fonts are needed for the /stats charts (Java2D, headless)
