@@ -260,6 +260,20 @@ class ScriptRuntimeTest {
   }
 
   @Test
+  void codeRewrittenBySomebodyElseBecomesTheirs() throws Exception {
+    LoadedScript s = create(J, "on.text('a', m => m.reply('a'))");
+    assertEquals(42, runtime.replace(s.record().id(), "on.text('b', m => m.reply('b'))", 42)
+        .record().ownerId());
+    LoadedScript edited = runtime.replace(s.record().id(), "on.text('c', m => m.reply('c'))", 7);
+    assertEquals(7, edited.record().ownerId());
+    assertEquals(7, f.scripts.findById(s.record().id()).orElseThrow().ownerId());
+    LoadedScript legacy = runtime.create(CHAT, J, "on.text('d', m => m.reply('d'))", 0, null,
+        null, "chat");
+    assertEquals(0, runtime.replace(legacy.record().id(), "on.text('e', m => m.reply('e'))", 7)
+        .record().ownerId());
+  }
+
+  @Test
   void replaceWithBrokenSourceKeepsOld() throws Exception {
     LoadedScript s = create(G, "script().when(any()).then(message.send(\"old\"))");
     assertThrows(ScriptCompileException.class, () -> runtime.replace(s.record().id(), "script().when("));

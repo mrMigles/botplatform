@@ -1,4 +1,5 @@
 import { CodeEditor, highlight } from './editor.js';
+import { showStats } from './stats.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -204,10 +205,13 @@ function renderList() {
   const list = $('scriptList');
   list.classList.toggle('full', state.full);
   $('fullView').setAttribute('aria-pressed', String(state.full));
+  const chat = state.me?.chats.find(c => c.id === state.chatId);
+  const ownOnly = chat && !chat.admin
+    ? '<div class="own-only">👤 Вы видите только свои скрипты. Все скрипты чата видят его администраторы.</div>' : '';
   const filtered = state.scripts.filter(s => !query || [s.title, s.name, s.feature, s.source, s.id]
     .some(v => (v || '').toLowerCase().includes(query)));
   if (!filtered.length) {
-    list.innerHTML = `<div class="empty">${state.scripts.length ? 'Ничего не найдено' : 'В этом чате пока нет скриптов.<br>Создайте новый или возьмите пример.'}</div>`;
+    list.innerHTML = ownOnly + `<div class="empty">${state.scripts.length ? 'Ничего не найдено' : (ownOnly ? 'У вас пока нет скриптов в этом чате.' : 'В этом чате пока нет скриптов.') + '<br>Создайте новый или возьмите пример.'}</div>`;
     return;
   }
   const groups = new Map();
@@ -217,7 +221,7 @@ function renderList() {
     groups.get(key).push(s);
   });
   const keys = [...groups.keys()].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b));
-  list.innerHTML = keys.map(key => `
+  list.innerHTML = ownOnly + keys.map(key => `
     <div class="group-title">${key ? '📦 ' + esc(key) : 'Без группы'}<span class="count">${groups.get(key).length}</span></div>
     ${groups.get(key).map(s => `
       <button class="script-item${state.current?.id === s.id ? ' active' : ''}" data-id="${esc(s.id)}" type="button">
@@ -701,6 +705,7 @@ async function boot() {
     return handleError(e);
   }
   $('userName').textContent = state.me.name;
+  $('statsTop').classList.toggle('hidden', !state.me.botAdmin);
   $('aiCreate').classList.toggle('hidden', !state.me.aiEnabled);
   $('avatar').textContent = (state.me.name || '?').trim()[0].toUpperCase();
   const chats = state.me.chats;
@@ -738,6 +743,7 @@ $('scriptList').addEventListener('click', e => {
 $('newScript').addEventListener('click', () => newScript());
 $('openExamples').addEventListener('click', () => showExamples().catch(handleError));
 $('examplesTop').addEventListener('click', () => showExamples().catch(handleError));
+$('statsTop').addEventListener('click', () => showStats({ api, esc, handleError: e => { if (e instanceof AuthError) handleError(e); } }));
 $('saveBtn').addEventListener('click', () => save());
 $('runBtn').addEventListener('click', () => runCurrent());
 $('scriptName').addEventListener('input', refreshDirty);
@@ -763,6 +769,7 @@ $('moreBtn').addEventListener('click', e => showMenu(e.currentTarget, [
 ]));
 $('userMenu').addEventListener('click', e => showMenu(e.currentTarget, [
   [`👤 ${state.me?.name || ''}${state.me?.botAdmin ? ' · админ' : ''}`, () => {}, true],
+  ...(state.me?.botAdmin ? [['📊 Статистика бота', () => showStats({ api, esc })]] : []),
   [`⏳ Вход до ${state.me ? new Date(state.me.expiresAt).toLocaleDateString('ru-RU') : ''}`, () => {}, true],
   ['🚪 Выйти', async () => { await api('POST', '/logout').catch(() => {}); showLogin(); }],
 ]));

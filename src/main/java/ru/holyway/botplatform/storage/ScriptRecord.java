@@ -43,6 +43,11 @@ public record ScriptRecord(
         createdAt, now);
   }
 
+  public ScriptRecord withOwner(long newOwner) {
+    return new ScriptRecord(id, chatId, engine, source, newOwner, feature, name, enabled, origin,
+        createdAt, updatedAt);
+  }
+
   public ScriptRecord withEnabled(boolean value, Instant now) {
     return new ScriptRecord(id, chatId, engine, source, ownerId, feature, name, value, origin,
         createdAt, now);

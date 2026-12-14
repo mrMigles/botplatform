@@ -117,7 +117,7 @@ public class ScriptCommands implements CallbackHandler {
       return;
     }
     try {
-      LoadedScript updated = runtime.replace(script.record().id(), source);
+      LoadedScript updated = runtime.replace(script.record().id(), source, ctx.userId());
       ctx.reply("✏️ Скрипт изменён");
       sendCard(ctx, updated);
     } catch (ScriptCompileException e) {

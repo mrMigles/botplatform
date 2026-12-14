@@ -49,7 +49,7 @@ on.command('usd', m => {
 | `BOT_WEB_TELEGRAM_LOGIN` (true) | кнопки входа через Telegram (login_url). Нужен домен в @BotFather → `/setdomain`; без него бот сам вернётся к одноразовым ссылкам в личку |
 | `SECRETS_KEY` | ключ шифрования секретов |
 | `AI_PROVIDER` (`openai`/`anthropic`), `AI_BASE_URL`, `AI_API_KEY`, `AI_MODEL` | ИИ-агент |
-| `AI_USER_COOLDOWN` (2m), `AI_CHAT_DAILY_LIMIT` (50), `AI_MAX_CONCURRENT` (10) | троттлинг ИИ; автоисправление в вебе не ждёт кулдаун |
+| `AI_USER_HOURLY_LIMIT` (10), `AI_USER_COOLDOWN` (20s), `AI_CHAT_DAILY_LIMIT` (150), `AI_MAX_CONCURRENT` (10) | троттлинг ИИ; автоисправление в вебе не ждёт кулдаун |
 | `AI_JSON_MODE` (true) | `response_format: json_object` для OpenAI-совместимых API |
 | `HA_ENABLED`, `INSTANCE_ID` | несколько инстансов: Telegram опрашивает только лидер (lease в Mongo) |
 

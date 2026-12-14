@@ -59,6 +59,17 @@ public class StatsCollector {
     recordExecution(chatId, StatDelta.AI, millis, error);
   }
 
+  /** LLM usage, see {@link StatDelta#TOKENS}. */
+  public void recordTokens(String chatId, ru.holyway.botplatform.ai.LlmClient.Usage usage) {
+    if (usage == null || usage.inputTokens() + usage.outputTokens() == 0) {
+      return;
+    }
+    Counter counter = pending.computeIfAbsent(key(chatId, StatDelta.TOKENS), k -> new Counter());
+    counter.executions.add(usage.inputTokens());
+    counter.errors.add(usage.outputTokens());
+    counter.totalMillis.add(Math.round(usage.costUsd() * 1_000_000));
+  }
+
   public Instant startedAt() {
     return startedAt;
   }

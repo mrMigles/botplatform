@@ -31,11 +31,19 @@ public class OpenAiCompatibleClient implements LlmClient {
 
   @Override
   public String complete(String system, List<Turn> conversation) throws Exception {
+    return completeWithUsage(system, conversation).text();
+  }
+
+  @Override
+  public Completion completeWithUsage(String system, List<Turn> conversation) throws Exception {
     ObjectNode body = JSON.createObjectNode();
     body.put("model", settings.model());
     body.put("max_tokens", settings.maxOutputTokens());
     if (settings.jsonMode()) {
       body.putObject("response_format").put("type", "json_object");
+    }
+    if (settings.baseUrl().contains("openrouter.ai")) {
+      body.putObject("usage").put("include", true); // OpenRouter: report the cost too
     }
     ArrayNode messages = body.putArray("messages");
     messages.addObject().put("role", "system").put("content", system);
@@ -57,12 +65,15 @@ public class OpenAiCompatibleClient implements LlmClient {
       throw new IllegalStateException("LLM HTTP " + response.statusCode() + ": "
           + abbreviate(response.body()));
     }
-    JsonNode choice = JSON.readTree(response.body()).path("choices").path(0);
+    JsonNode root = JSON.readTree(response.body());
+    JsonNode choice = root.path("choices").path(0);
     String content = choice.path("message").path("content").asText(null);
     if (content == null || content.isBlank()) {
       throw new IllegalStateException("LLM returned no content: " + abbreviate(response.body()));
     }
-    return content;
+    JsonNode usage = root.path("usage");
+    return new Completion(content, new Usage(usage.path("prompt_tokens").asLong(0),
+        usage.path("completion_tokens").asLong(0), usage.path("cost").asDouble(0)));
   }
 
   private static String abbreviate(String text) {

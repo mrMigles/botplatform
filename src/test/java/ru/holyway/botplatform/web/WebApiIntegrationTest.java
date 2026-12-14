@@ -15,6 +15,8 @@ import ru.holyway.botplatform.runtime.ScriptRuntime;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.startsWith;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -196,13 +198,42 @@ class WebApiIntegrationTest {
   }
 
   @Test
+  void botAdminsSeeOnlyChatsTheyAreIn() throws Exception {
+    when(permissions.isBotAdmin(USER)).thenReturn(true);
+    when(permissions.memberStatus(eq("-100888"), anyLong())).thenReturn("left");
+    String hidden = runtime.create("-100888", "js", "on.text('h', m => m.reply('h'))", 7, null,
+        null, "chat").record().id();
+    String otherPrivate = runtime.create("555", "js", "on.text('p', m => m.reply('p'))", 555,
+        null, null, "chat").record().id();
+    try {
+      Cookie cookie = login();
+      mvc.perform(get("/api/me").cookie(cookie))
+          .andExpect(jsonPath("$.chats[*].id", not(hasItem("-100888"))))
+          .andExpect(jsonPath("$.chats[*].id", not(hasItem("555"))));
+      mvc.perform(get("/api/chats/-100888/scripts").cookie(cookie))
+          .andExpect(status().isForbidden());
+      mvc.perform(get("/api/scripts/" + hidden).cookie(cookie)).andExpect(status().isForbidden());
+      mvc.perform(get("/api/chats/555/scripts").cookie(cookie)).andExpect(status().isForbidden());
+      mvc.perform(get("/api/scripts/" + otherPrivate).cookie(cookie))
+          .andExpect(status().isForbidden());
+      mvc.perform(delete("/api/scripts/" + hidden).cookie(cookie).header("X-BP-CSRF", "1"))
+          .andExpect(status().isForbidden());
+    } finally {
+      runtime.clear("-100888");
+      runtime.clear("555");
+    }
+  }
+
+  @Test
   void foreignScriptsCanNotBeChangedByMembers() throws Exception {
     Cookie cookie = login();
     String id = runtime.create(GROUP, "js", "on.text('x', m => m.reply('y'))", 7, null, null,
         "chat").record().id();
+    // a regular member does not even see other people's scripts
     mvc.perform(get("/api/chats/" + GROUP + "/scripts").cookie(cookie))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$[0].canManage").value(false));
+        .andExpect(jsonPath("$.length()").value(0));
+    mvc.perform(get("/api/scripts/" + id).cookie(cookie)).andExpect(status().isForbidden());
     mvc.perform(delete("/api/scripts/" + id).cookie(cookie).header("X-BP-CSRF", "1"))
         .andExpect(status().isForbidden());
     when(permissions.isChatAdmin(GROUP, USER)).thenReturn(true);
@@ -255,6 +286,81 @@ class WebApiIntegrationTest {
         .andExpect(jsonPath("$.actions[0].text").value("hello world"))
         .andExpect(jsonPath("$.store.n").value(1));
     assertTrue(runtime.list(GROUP).isEmpty());
+  }
+
+  @Test
+  void membersSeeOnlyTheirOwnScriptsAdminsSeeTheChat(
+      @Autowired ru.holyway.botplatform.storage.ErrorLogStore errorLog) throws Exception {
+    Cookie cookie = login();
+    String foreign = runtime.create(GROUP, "js", "on.text('a', m => m.reply('a'))", 7, null,
+        null, "chat").record().id();
+    String legacy = runtime.create(GROUP, "js", "on.text('b', m => m.reply('b'))", 0, null,
+        null, "chat").record().id();
+    String mine = runtime.create(GROUP, "js", "on.text('c', m => m.reply('c'))", USER, null,
+        null, "chat").record().id();
+    errorLog.append(new ru.holyway.botplatform.storage.ScriptError(GROUP, foreign, "a",
+        "foreign failure", java.time.Instant.now()));
+    errorLog.append(new ru.holyway.botplatform.storage.ScriptError(GROUP, mine, "c",
+        "my failure", java.time.Instant.now()));
+
+    mvc.perform(get("/api/chats/" + GROUP + "/scripts").cookie(cookie))
+        .andExpect(jsonPath("$.length()").value(1))
+        .andExpect(jsonPath("$[0].id").value(mine))
+        .andExpect(jsonPath("$[0].canManage").value(true));
+    mvc.perform(get("/api/scripts/" + legacy).cookie(cookie)).andExpect(status().isForbidden());
+    mvc.perform(get("/api/chats/" + GROUP + "/errors").cookie(cookie))
+        .andExpect(jsonPath("$.length()").value(1))
+        .andExpect(jsonPath("$[0].message").value("my failure"));
+    mvc.perform(get("/api/me").cookie(cookie))
+        .andExpect(jsonPath("$.chats[?(@.id == '" + GROUP + "')].scripts").value(hasItem(1)))
+        .andExpect(jsonPath("$.chats[?(@.id == '" + GROUP + "')].admin").value(hasItem(false)));
+
+    when(permissions.isChatAdmin(GROUP, USER)).thenReturn(true);
+    mvc.perform(get("/api/chats/" + GROUP + "/scripts").cookie(cookie))
+        .andExpect(jsonPath("$.length()").value(3));
+    mvc.perform(get("/api/chats/" + GROUP + "/errors").cookie(cookie))
+        .andExpect(jsonPath("$.length()").value(2));
+  }
+
+  @Test
+  void chatSecretsReachTheTestChatOnlyForAdmins(
+      @Autowired ru.holyway.botplatform.storage.SecretStore secretStore) throws Exception {
+    Cookie cookie = login();
+    secretStore.put(GROUP, "TOKEN", "s3cr3t");
+    String body = "{\"source\":\"on.text('s', m => m.reply(String(secrets.get('TOKEN'))))\","
+        + "\"event\":{\"type\":\"message\",\"text\":\"s\"},\"reset\":true}";
+    mvc.perform(post("/api/chats/" + GROUP + "/playground").cookie(cookie)
+            .header("X-BP-CSRF", "1").contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(jsonPath("$.actions[0].text").value("null"));
+    when(permissions.isChatAdmin(GROUP, USER)).thenReturn(true);
+    mvc.perform(post("/api/chats/" + GROUP + "/playground").cookie(cookie)
+            .header("X-BP-CSRF", "1").contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(jsonPath("$.actions[0].text").value("s3cr3t"));
+  }
+
+  @Test
+  void globalStatsAreForBotAdminsAndHideScriptsAndPeople() throws Exception {
+    Cookie cookie = login();
+    mvc.perform(get("/api/admin/stats").cookie(cookie)).andExpect(status().isForbidden());
+    when(permissions.isBotAdmin(USER)).thenReturn(true);
+    when(permissions.memberStatus(eq("-100888"), anyLong())).thenReturn("left");
+    runtime.create("-100888", "js", "on.text('secret-code', m => m.reply('x'))", 7, null, null,
+        "chat");
+    try {
+      MvcResult result = mvc.perform(get("/api/admin/stats?period=7d").cookie(cookie))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.period").value("7d"))
+          .andExpect(jsonPath("$.scripts.total").isNumber())
+          .andExpect(jsonPath("$.system.heapMaxMb").isNumber())
+          .andExpect(jsonPath("$.ai.inputTokens").isNumber())
+          .andExpect(jsonPath("$.chats[*].label", hasItem(startsWith("Группа #"))))
+          .andReturn();
+      String body = result.getResponse().getContentAsString();
+      assertTrue(!body.contains("secret-code") && !body.contains("-100888")
+          && !body.contains("\"userId\"") && !body.contains("ownerId"), body);
+    } finally {
+      runtime.clear("-100888");
+    }
   }
 
   @Test

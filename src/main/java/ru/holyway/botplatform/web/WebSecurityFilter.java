@@ -44,8 +44,13 @@ public class WebSecurityFilter extends OncePerRequestFilter {
     response.setHeader("X-Frame-Options", "DENY");
     response.setHeader("Referrer-Policy", "no-referrer");
     response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    // the raw URI may carry ";params", "//" or encoded characters; protect anything that maps
+    // or might map to the API
     String path = request.getRequestURI();
-    if (!path.startsWith("/api/")) {
+    String servletPath = request.getServletPath() + (request.getPathInfo() == null ? ""
+        : request.getPathInfo());
+    if (!path.startsWith("/api/") && !servletPath.startsWith("/api")
+        && !path.toLowerCase(java.util.Locale.ROOT).contains("api")) {
       chain.doFilter(request, response);
       return;
     }

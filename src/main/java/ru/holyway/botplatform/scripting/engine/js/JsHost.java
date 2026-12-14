@@ -317,7 +317,8 @@ public final class JsHost {
   @HostAccess.Export
   public String secret(String name) {
     requireRead("Чтение секретов");
-    String value = services.secrets().get(chatId, name);
+    String value = services.mayReadChatSecrets(chatId, ownerId)
+        ? services.secrets().get(chatId, name) : null;
     if (value == null && ownerId != 0) {
       value = services.secrets().get(String.valueOf(ownerId), name);
     }
