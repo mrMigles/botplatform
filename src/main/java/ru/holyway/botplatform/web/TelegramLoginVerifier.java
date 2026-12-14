@@ -7,7 +7,6 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.StringJoiner;
@@ -19,9 +18,11 @@ import java.util.StringJoiner;
  */
 public class TelegramLoginVerifier {
 
-  /** Signed fields in the order of the data-check-string (alphabetical). */
-  private static final List<String> FIELDS = List.of("auth_date", "first_name", "id",
-      "last_name", "photo_url", "username");
+  /** Our own parameters of the login URL; everything else comes from Telegram and is signed. */
+  private static final java.util.Set<String> OWN = java.util.Set.of("hash", "chat", "script");
+
+  private static final org.slf4j.Logger LOGGER =
+      org.slf4j.LoggerFactory.getLogger(TelegramLoginVerifier.class);
 
   public record TelegramUser(long id, String firstName, String username) {
   }
@@ -41,37 +42,42 @@ public class TelegramLoginVerifier {
     if (key == null || hash == null || id == null || authDate == null
         || !hash.matches("[0-9a-f]{64}") || !id.matches("\\d{1,20}")
         || !authDate.matches("\\d{1,12}")) {
+      LOGGER.info("Telegram login rejected: {} (fields {})", hash == null ? "no Telegram data "
+          + "(login not confirmed in Telegram)" : "malformed data", new java.util.TreeSet<>(
+          params.keySet()));
       return Optional.empty();
     }
-    StringJoiner data = new StringJoiner("\n");
-    for (String field : FIELDS) {
-      String value = params.get(field);
-      if (value != null) {
-        data.add(field + "=" + value);
-      }
-    }
-    byte[] expected = hmac(data.toString());
+    byte[] expected = hmac(dataCheckString(params));
     if (!MessageDigest.isEqual(expected, HexFormat.of().parseHex(hash))) {
+      LOGGER.info("Telegram login rejected: bad signature (fields {})",
+          new java.util.TreeSet<>(params.keySet()));
       return Optional.empty();
     }
     Instant issued = Instant.ofEpochSecond(Long.parseLong(authDate));
     if (issued.isBefore(now.minus(maxAge)) || issued.isAfter(now.plusSeconds(60))) {
+      LOGGER.info("Telegram login rejected: auth_date {} s old",
+          now.getEpochSecond() - issued.getEpochSecond());
       return Optional.empty();
     }
     return Optional.of(new TelegramUser(Long.parseLong(id), params.get("first_name"),
         params.get("username")));
   }
 
+  /** Every field Telegram appended, sorted by name, "key=value" joined by new lines. */
+  static String dataCheckString(Map<String, String> params) {
+    StringJoiner data = new StringJoiner("\n");
+    new java.util.TreeMap<>(params).forEach((field, value) -> {
+      if (!OWN.contains(field) && value != null) {
+        data.add(field + "=" + value);
+      }
+    });
+    return data.toString();
+  }
+
   /** Test helper: the hash Telegram would compute. */
   static String sign(String botToken, Map<String, String> fields) {
     TelegramLoginVerifier v = new TelegramLoginVerifier(botToken, Duration.ZERO);
-    StringJoiner data = new StringJoiner("\n");
-    for (String field : FIELDS) {
-      if (fields.get(field) != null) {
-        data.add(field + "=" + fields.get(field));
-      }
-    }
-    return HexFormat.of().formatHex(v.hmac(data.toString()));
+    return HexFormat.of().formatHex(v.hmac(dataCheckString(fields)));
   }
 
   private byte[] hmac(String data) {

@@ -45,6 +45,16 @@ class CommandRouterHandlingTest {
   }
 
   @Test
+  void startDeepLinkGoesToItsHandler() {
+    java.util.List<String> args = new java.util.ArrayList<>();
+    h.router.registerStart("web", ctx -> args.add(ctx.args()));
+    assertTrue(h.say(OWNER, "/start web_-100_abc"));
+    assertEquals(java.util.List.of("web_-100_abc"), args);
+    assertFalse(h.say(OWNER, "/start other_1"), "unknown deep links fall back to /start");
+    assertEquals(1, args.size());
+  }
+
+  @Test
   void idOfRepliedMessage() {
     var replyTo = RuntimeTestSupport.message("x", 1, 321);
     var m = RuntimeTestSupport.message("/id", OWNER, 2);

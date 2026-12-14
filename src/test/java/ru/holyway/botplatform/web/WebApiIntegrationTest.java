@@ -168,9 +168,15 @@ class WebApiIntegrationTest {
     forged.put("id", "1"); // signed for USER, claims another user
     mvc.perform(tgLogin(forged)).andExpect(status().isForbidden())
         .andExpect(header().doesNotExist("Set-Cookie"));
-    var stale = telegramFields(java.time.Instant.now().minusSeconds(7200).getEpochSecond());
+    var stale = telegramFields(java.time.Instant.now().minusSeconds(25 * 3600).getEpochSecond());
     mvc.perform(tgLogin(stale)).andExpect(status().isForbidden());
-    mvc.perform(get("/tg-login").param("chat", GROUP)).andExpect(status().isForbidden());
+    var hoursOld = telegramFields(java.time.Instant.now().minusSeconds(7200).getEpochSecond());
+    mvc.perform(tgLogin(hoursOld)).andExpect(status().isSeeOther());
+    // Telegram opened the button without the login data ("Log in as" unticked): explain it
+    String page = mvc.perform(get("/tg-login").param("chat", GROUP))
+        .andExpect(status().isForbidden()).andReturn().getResponse()
+        .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+    assertTrue(page.contains("Войти как"), page);
   }
 
   @Test

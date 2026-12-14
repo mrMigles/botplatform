@@ -86,6 +86,28 @@ public class WebCommands implements CallbackHandler {
     };
   }
 
+  /**
+   * Deep link from the "login not confirmed" page: /start web_&lt;chat&gt;[_&lt;script&gt;] in the
+   * private chat answers with a one-time link, no Telegram login confirmation involved.
+   */
+  public void startLink(CommandContext ctx) {
+    if (!ctx.isPrivate()) {
+      return;
+    }
+    if (!auth.configured()) {
+      ctx.reply(NOT_CONFIGURED);
+      return;
+    }
+    String[] parts = ctx.args().split("_");
+    String chat = parts.length > 1 && parts[1].matches("-?\\d{1,20}") ? parts[1] : ctx.chatId();
+    String redirect = "chat=" + chat;
+    if (parts.length > 2 && parts[2].matches("[A-Za-z0-9]{1,20}")) {
+      redirect += "&script=" + parts[2];
+    }
+    String name = ctx.message().getFrom() == null ? "user" : ctx.message().getFrom().getFirstName();
+    deliver(ctx.sender(), ctx.chatId(), null, true, ctx.userId(), name, redirect);
+  }
+
   public ChatCommand logout() {
     return new ChatCommand() {
       @Override

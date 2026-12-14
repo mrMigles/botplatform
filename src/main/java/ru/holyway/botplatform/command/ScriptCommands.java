@@ -1,5 +1,8 @@
 package ru.holyway.botplatform.command;
 
+import ru.holyway.botplatform.runtime.SentMessages;
+import ru.holyway.botplatform.storage.SentMessageStore;
+
 import org.telegram.telegrambots.meta.api.objects.CallbackQuery;
 import org.telegram.telegrambots.meta.api.objects.Message;
 import org.telegram.telegrambots.meta.bots.AbsSender;
@@ -183,6 +186,41 @@ public class ScriptCommands implements CallbackHandler {
         return;
       }
       remove(ctx, script);
+    });
+  }
+
+  /** Reply to a bot message: which script sent it (card with edit, delete and editor buttons). */
+  public ChatCommand whoCommand() {
+    return simple("who", "в ответ на сообщение бота — какой скрипт его прислал", ctx -> {
+      Message replyTo = ctx.replyTo();
+      if (replyTo == null) {
+        ctx.reply("Ответьте командой /who на сообщение бота — пришлю скрипт, который его "
+            + "отправил, с кнопками редактирования и удаления.");
+        return;
+      }
+      LoadedScript card = repliedScript(ctx.chatId(), replyTo);
+      if (card != null) {
+        sendCard(ctx, card);
+        return;
+      }
+      if (replyTo.getFrom() == null || !Boolean.TRUE.equals(replyTo.getFrom().getIsBot())) {
+        ctx.reply("Это сообщение написал не бот. Ответьте /who на сообщение бота.");
+        return;
+      }
+      SentMessageStore store = SentMessages.store();
+      String scriptId = store == null ? null
+          : store.scriptFor(ctx.chatId(), replyTo.getMessageId()).orElse(null);
+      if (scriptId == null) {
+        ctx.reply("🤷 Не знаю, какой скрипт это отправил: сообщение старше 30 дней, отправлено "
+            + "до обновления бота или это ответ самого бота (команды, ИИ).");
+        return;
+      }
+      LoadedScript script = runtime.find(scriptId).orElse(null);
+      if (script == null) {
+        ctx.reply("Это сообщение отправил скрипт #" + scriptId + ", но его уже удалили.");
+        return;
+      }
+      sendCard(ctx, script);
     });
   }
 

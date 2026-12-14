@@ -81,7 +81,7 @@ public final class DslSecurity {
       // pure helpers the old blacklist allowed (Math.*, GDK conversions, collections)
       "abs", "max", "min", "floor", "ceil", "sqrt", "signum", "format", "join", "toInteger",
       "toLong", "toDouble", "toBigDecimal", "isNumber", "isInteger", "first", "keySet",
-      "containsKey", "getAt", "plus", "minus", "div");
+      "containsKey", "plus", "minus", "div");
 
   public static final Set<String> ALLOWED_METHODS;
   public static final Set<String> ALLOWED_PROPERTIES;
@@ -209,6 +209,12 @@ public final class DslSecurity {
   }
 
   static void check(Expression expression, Set<String> declared) {
+    if (expression instanceof org.codehaus.groovy.ast.expr.GStringExpression gstring) {
+      // SecureASTCustomizer does not look inside "${...}": check every embedded expression
+      DeepChecker deep = new DeepChecker(declared);
+      gstring.getValues().forEach(value -> value.visit(deep));
+      return;
+    }
     if (expression instanceof ClosureExpression) {
       throw new DslViolation("Замыкания и лямбды запрещены");
     }
@@ -251,6 +257,91 @@ public final class DslSecurity {
       if (!ALLOWED_CASTS.contains(cast.getType().getName())) {
         throw new DslViolation("Приведение типа не разрешено: " + cast.getType().getName());
       }
+    }
+  }
+
+  /** Applies {@link #check} to an expression tree and every expression nested in it. */
+  private static final class DeepChecker extends org.codehaus.groovy.ast.CodeVisitorSupport {
+    private final Set<String> declared;
+
+    DeepChecker(Set<String> declared) {
+      this.declared = declared;
+    }
+
+    @Override
+    public void visitMethodCallExpression(MethodCallExpression e) {
+      check(e, declared);
+      super.visitMethodCallExpression(e);
+    }
+
+    @Override
+    public void visitStaticMethodCallExpression(StaticMethodCallExpression e) {
+      check(e, declared);
+      super.visitStaticMethodCallExpression(e);
+    }
+
+    @Override
+    public void visitPropertyExpression(PropertyExpression e) {
+      check(e, declared);
+      super.visitPropertyExpression(e);
+    }
+
+    @Override
+    public void visitAttributeExpression(AttributeExpression e) {
+      check(e, declared);
+    }
+
+    @Override
+    public void visitVariableExpression(VariableExpression e) {
+      check(e, declared);
+    }
+
+    @Override
+    public void visitBinaryExpression(BinaryExpression e) {
+      check(e, declared);
+      super.visitBinaryExpression(e);
+    }
+
+    @Override
+    public void visitCastExpression(CastExpression e) {
+      check(e, declared);
+      super.visitCastExpression(e);
+    }
+
+    @Override
+    public void visitClosureExpression(ClosureExpression e) {
+      check(e, declared);
+    }
+
+    @Override
+    public void visitMethodPointerExpression(MethodPointerExpression e) {
+      check(e, declared);
+    }
+
+    @Override
+    public void visitConstructorCallExpression(ConstructorCallExpression e) {
+      check(e, declared);
+    }
+
+    @Override
+    public void visitArrayExpression(ArrayExpression e) {
+      check(e, declared);
+    }
+
+    @Override
+    public void visitGStringExpression(org.codehaus.groovy.ast.expr.GStringExpression e) {
+      check(e, declared);
+    }
+
+    @Override
+    public void visitMethodReferenceExpression(
+        org.codehaus.groovy.ast.expr.MethodReferenceExpression e) {
+      throw new DslViolation("Ссылки на методы (.& и ::) запрещены");
+    }
+
+    @Override
+    public void visitLambdaExpression(org.codehaus.groovy.ast.expr.LambdaExpression e) {
+      throw new DslViolation("Замыкания и лямбды запрещены");
     }
   }
 }

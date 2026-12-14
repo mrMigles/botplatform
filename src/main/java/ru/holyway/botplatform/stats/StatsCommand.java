@@ -14,7 +14,6 @@ import ru.holyway.botplatform.command.ChatCommand;
 import ru.holyway.botplatform.command.CommandContext;
 import ru.holyway.botplatform.runtime.PermissionService;
 import ru.holyway.botplatform.runtime.ScriptRuntime.LoadedScript;
-import ru.holyway.botplatform.storage.AiRequest;
 import ru.holyway.botplatform.storage.StatDelta;
 import ru.holyway.botplatform.telegram.ui.Html;
 import ru.holyway.botplatform.telegram.ui.Keyboard;
@@ -177,7 +176,8 @@ public class StatsCommand implements ChatCommand, CallbackHandler {
             + (s.disabled() + s.broken() + s.review() > 0 ? "⏸ " + s.disabled() + " · 💥 "
             + s.broken() + " · ⚠️ на ревью " + s.review() + "\n" : "")
             + "🧠 AI-запросов: " + ai.requests() + " (✅ " + ai.done() + " · ❌ " + ai.failed()
-            + " · ⏳ " + ai.rejected() + ")\n"
+            + " · ⏳ " + ai.rejected() + ") · 🪙 " + ChartRenderer.format(stats.tokens(buckets)
+            .total()) + " ток. · " + usd(stats.tokens(buckets).usd()) + "\n"
             + uptime();
         yield new Rendered(png, caption);
       }
@@ -223,18 +223,31 @@ public class StatsCommand implements ChatCommand, CallbackHandler {
       }
       case AI -> {
         StatsService.Series series = stats.series(period, buckets);
-        byte[] png = ChartRenderer.timeline("AI-агент", period.label() + " · запуски генерации",
+        byte[] png = ChartRenderer.timeline("AI-агент", period.label() + " · запросы и токены",
             series.labels(), List.of(new ChartRenderer.Panel("Запросы", series.ai(),
-                series.aiErrors())));
+                series.aiErrors()), new ChartRenderer.Panel("Токены", series.tokens(), null)));
         StatsService.AiSummary ai = stats.ai(period);
+        StatsService.TokenUsage tokens = stats.tokens(buckets);
         StringBuilder caption = new StringBuilder(head).append("🧠 Запросов: ").append(ai.requests())
             .append(" · ✅ ").append(ai.done()).append(" · ❌ ").append(ai.failed())
-            .append(" · ⏳ отклонено лимитом: ").append(ai.rejected()).append('\n')
-            .append("Модель: ").append(Html.escape(system.get().aiModel())).append("\n\n");
-        for (AiRequest r : ai.recent()) {
-          caption.append(icon(r.status())).append(' ')
-              .append(Html.escape(Html.truncate(r.prompt(), 70))).append('\n');
+            .append(" · ⏳ отклонено лимитом: ").append(ai.rejected()).append(" · 👤 ")
+            .append(ai.users()).append('\n')
+            .append("🪙 Токены: <b>").append(ChartRenderer.format(tokens.total()))
+            .append("</b> (вход ").append(ChartRenderer.format(tokens.input())).append(" · выход ")
+            .append(ChartRenderer.format(tokens.output())).append(") · 💵 <b>")
+            .append(usd(tokens.usd())).append("</b>")
+            .append(ai.done() > 0 ? " · ≈" + usd(tokens.usd() / ai.done()) + " за фичу" : "")
+            .append('\n').append("Модель: ").append(Html.escape(system.get().aiModel()))
+            .append('\n');
+        List<StatsService.ChatSpend> spend = stats.spendByChat(buckets, 8);
+        if (!spend.isEmpty()) {
+          caption.append("\n💬 <b>Расход по чатам</b>\n");
+          spend.forEach(c -> caption.append("• ").append(Html.escape(Html.truncate(c.name(), 32)))
+              .append(" — ").append(usd(c.microUsd() / 1_000_000.0)).append(" · ")
+              .append(ChartRenderer.format(c.tokens())).append(" ток. · ").append(c.requests())
+              .append(" запр.\n"));
         }
+        caption.append("\n<i>Тексты запросов не показываются.</i>");
         yield new Rendered(png, Html.truncate(caption.toString(), 1000));
       }
       case SYSTEM -> {
@@ -260,6 +273,11 @@ public class StatsCommand implements ChatCommand, CallbackHandler {
     };
   }
 
+  static String usd(double value) {
+    return value >= 1 ? String.format(java.util.Locale.ROOT, "$%.2f", value)
+        : String.format(java.util.Locale.ROOT, "$%.4f", value);
+  }
+
   private String uptime() {
     Duration up = Duration.between(collector.startedAt(), Instant.now());
     return "⏳ Аптайм: " + up.toDays() + "д " + up.toHoursPart() + "ч " + up.toMinutesPart() + "м";
@@ -269,12 +287,4 @@ public class StatsCommand implements ChatCommand, CallbackHandler {
     return ms >= 1000 ? String.format("%.1f с", ms / 1000.0) : ms + " мс";
   }
 
-  private static String icon(String status) {
-    return switch (status) {
-      case AiRequest.DONE -> "✅";
-      case AiRequest.FAILED -> "❌";
-      case AiRequest.REJECTED -> "⏳";
-      default -> "🔄";
-    };
-  }
 }

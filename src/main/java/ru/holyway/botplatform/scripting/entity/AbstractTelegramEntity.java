@@ -56,10 +56,10 @@ public abstract class AbstractTelegramEntity {
   public Consumer<ScriptContext> send(String text) {
     return s -> {
       try {
-        s.setContextValue("lastMessage", s.sender()
+        s.setContextValue("lastMessage", s.sentId(s.sender()
             .execute(
                 SendMessage.builder().text(text).chatId(String.valueOf(entity().apply(s).getChatId())).build())
-            .getMessageId().toString());
+            ));
       } catch (TelegramApiException e) {
         LOGGER.error("Error occurred during execution: ", e);
         throw new RuntimeException(e);
@@ -70,10 +70,10 @@ public abstract class AbstractTelegramEntity {
   public Consumer<ScriptContext> send(String text, String parseMode) {
     return s -> {
       try {
-        s.setContextValue("lastMessage", s.sender()
+        s.setContextValue("lastMessage", s.sentId(s.sender()
             .execute(
                 SendMessage.builder().text(text).parseMode(parseMode).chatId(String.valueOf(entity().apply(s).getChatId())).build())
-            .getMessageId().toString());
+            ));
       } catch (TelegramApiException e) {
         LOGGER.error("Error occurred during execution: ", e);
         throw new RuntimeException(e);
@@ -84,9 +84,9 @@ public abstract class AbstractTelegramEntity {
   public Consumer<ScriptContext> sendMessage(Function<ScriptContext, SendMessage> messageFunction) {
     return s -> {
       try {
-        s.setContextValue("lastMessage", s.sender()
+        s.setContextValue("lastMessage", s.sentId(s.sender()
             .execute(messageFunction.apply(s))
-            .getMessageId().toString());
+            ));
       } catch (TelegramApiException e) {
         LOGGER.error("Error occurred during execution: ", e);
         throw new RuntimeException(e);
@@ -97,10 +97,10 @@ public abstract class AbstractTelegramEntity {
   public Consumer<ScriptContext> sendSticker(String fileId) {
     return s -> {
       try {
-        s.setContextValue("lastMessage", s.sender()
+        s.setContextValue("lastMessage", s.sentId(s.sender()
             .execute(
                 SendSticker.builder().sticker(new InputFile(fileId))
-                    .chatId(String.valueOf(entity().apply(s).getChatId())).build()).getMessageId().toString());
+                    .chatId(String.valueOf(entity().apply(s).getChatId())).build())));
       } catch (TelegramApiException e) {
         LOGGER.error("Error occurred during execution: ", e);
         throw new RuntimeException(e);
@@ -116,10 +116,10 @@ public abstract class AbstractTelegramEntity {
         Sticker foundSticker = stickers.stream()
             .filter(sticker -> StringUtils.startsWithIgnoreCase(sticker.getEmoji(), emoji)).findFirst()
             .orElseThrow(TelegramApiException::new);
-        s.setContextValue("lastMessage", s.sender()
+        s.setContextValue("lastMessage", s.sentId(s.sender()
             .execute(
                 SendSticker.builder().sticker(new InputFile(foundSticker.getFileId()))
-                    .chatId(String.valueOf(entity().apply(s).getChatId())).build()).getMessageId().toString());
+                    .chatId(String.valueOf(entity().apply(s).getChatId())).build())));
       } catch (TelegramApiException e) {
         LOGGER.error("Error occurred during execution: ", e);
         throw new RuntimeException(e);
@@ -132,11 +132,11 @@ public abstract class AbstractTelegramEntity {
       try {
         List<Sticker> stickers = s.sender()
             .execute(GetStickerSet.builder().name(stickerSet).build()).getStickers();
-        s.setContextValue("lastMessage", s.sender()
+        s.setContextValue("lastMessage", s.sentId(s.sender()
             .execute(
                 SendSticker.builder()
                     .sticker(new InputFile(stickers.get(new Random().nextInt(stickers.size())).getFileId()))
-                    .chatId(String.valueOf(entity().apply(s).getChatId())).build()).getMessageId().toString());
+                    .chatId(String.valueOf(entity().apply(s).getChatId())).build())));
       } catch (TelegramApiException e) {
         LOGGER.error("Error occurred during execution: ", e);
         throw new RuntimeException(e);
@@ -156,7 +156,7 @@ public abstract class AbstractTelegramEntity {
         sendMediaGroup.setMedias(
             Collections.singletonList(new InputMediaPhoto(url)));
         s.sender()
-            .execute(sendMediaGroup);
+            .execute(sendMediaGroup).forEach(s::sentId);
       } catch (TelegramApiException e) {
         LOGGER.error("Error occurred during execution: ", e);
         throw new RuntimeException(e);
@@ -170,8 +170,8 @@ public abstract class AbstractTelegramEntity {
         SendPhoto.SendPhotoBuilder sendMediaGroup = SendPhoto.builder()
             .chatId(String.valueOf(entity().apply(s).getChatId()));
         sendMediaGroup.photo(new InputFile(url));
-        s.setContextValue("lastMessage", s.sender()
-            .execute(sendMediaGroup.build()).getMessageId().toString());
+        s.setContextValue("lastMessage", s.sentId(s.sender()
+            .execute(sendMediaGroup.build())));
       } catch (TelegramApiException e) {
         LOGGER.error("Error occurred during execution: ", e);
         throw new RuntimeException(e);
@@ -185,8 +185,8 @@ public abstract class AbstractTelegramEntity {
         SendVideo sendMediaGroup = SendVideo.builder()
             .chatId(String.valueOf(entity().apply(s).getChatId())).build();
         sendMediaGroup.setVideo(new InputFile(url));
-        s.setContextValue("lastMessage", s.sender()
-            .execute(sendMediaGroup).getMessageId().toString());
+        s.setContextValue("lastMessage", s.sentId(s.sender()
+            .execute(sendMediaGroup)));
       } catch (TelegramApiException e) {
         LOGGER.error("Error occurred during execution: ", e);
         throw new RuntimeException(e);
@@ -205,12 +205,11 @@ public abstract class AbstractTelegramEntity {
   public Consumer<ScriptContext> reply(String text) {
     return s -> {
       try {
-        s.setContextValue("lastMessage", s.sender()
+        s.setContextValue("lastMessage", s.sentId(s.sender()
             .execute(
                 SendMessage.builder()
                     .replyToMessageId(entity().apply(s).getMessageId())
-                    .text(text).chatId(String.valueOf(entity().apply(s).getChatId())).build()).getMessageId()
-            .toString());
+                    .text(text).chatId(String.valueOf(entity().apply(s).getChatId())).build())));
       } catch (TelegramApiException e) {
         LOGGER.error("Error occurred during execution: ", e);
         throw new RuntimeException(e);
@@ -221,13 +220,12 @@ public abstract class AbstractTelegramEntity {
   public Consumer<ScriptContext> reply(String text, String parseMode) {
     return s -> {
       try {
-        s.setContextValue("lastMessage", s.sender()
+        s.setContextValue("lastMessage", s.sentId(s.sender()
             .execute(
                 SendMessage.builder()
                     .replyToMessageId(entity().apply(s).getMessageId())
                     .parseMode(parseMode)
-                    .text(text).chatId(String.valueOf(entity().apply(s).getChatId())).build()).getMessageId()
-            .toString());
+                    .text(text).chatId(String.valueOf(entity().apply(s).getChatId())).build())));
       } catch (TelegramApiException e) {
         LOGGER.error("Error occurred during execution: ", e);
         throw new RuntimeException(e);
@@ -280,10 +278,9 @@ public abstract class AbstractTelegramEntity {
   public Consumer<ScriptContext> forward() {
     return s -> {
       try {
-        s.setContextValue("lastMessage", s.sender()
+        s.setContextValue("lastMessage", s.sentId(s.sender()
             .execute(ForwardMessage.builder().messageId(entity().apply(s).getMessageId())
-                .chatId(s.message.messageEntity.getChatId()).fromChatId(String.valueOf(entity().apply(s).getChatId())).build()).getMessageId()
-            .toString());
+                .chatId(s.message.messageEntity.getChatId()).fromChatId(String.valueOf(entity().apply(s).getChatId())).build())));
       } catch (TelegramApiException e) {
         LOGGER.error("Error occurred during execution: ", e);
         throw new RuntimeException(e);

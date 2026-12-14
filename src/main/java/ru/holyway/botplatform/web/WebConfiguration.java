@@ -24,12 +24,13 @@ public class WebConfiguration {
 
   @Bean
   public TelegramLoginVerifier telegramLoginVerifier(BotProperties properties) {
-    return new TelegramLoginVerifier(properties.telegram().token(), java.time.Duration.ofHours(1));
+    return new TelegramLoginVerifier(properties.telegram().token(), java.time.Duration.ofHours(24));
   }
 
   @Bean
   public AuthController.WebSettings webSettings(BotProperties properties) {
-    return new AuthController.WebSettings(devMode(properties));
+    return new AuthController.WebSettings(devMode(properties),
+        properties.telegram().username());
   }
 
   @Bean
@@ -55,6 +56,6 @@ public class WebConfiguration {
         auth.configured() ? properties.web().baseUrl() : null,
         properties.web().telegramLogin() && properties.telegram().configured());
     return router -> router.register(commands.web()).register(commands.logout())
-        .registerCallbacks(commands);
+        .registerCallbacks(commands).registerStart("web", commands::startLink);
   }
 }

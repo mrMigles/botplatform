@@ -32,14 +32,16 @@ public class AuthController {
   private final WebAuthService auth;
   private final boolean devLogin;
   private final TelegramLoginVerifier telegram;
+  private final String botUsername;
   /** Signatures already exchanged for a session: a login URL works once. */
   private final Cache<String, Boolean> usedSignatures = Caffeine.newBuilder()
-      .expireAfterWrite(Duration.ofHours(2)).maximumSize(100_000).build();
+      .expireAfterWrite(Duration.ofHours(25)).maximumSize(100_000).build();
 
   public AuthController(WebAuthService auth, WebSettings settings,
                         TelegramLoginVerifier telegram) {
     this.auth = auth;
     this.devLogin = settings.devLogin();
+    this.botUsername = settings.botUsername();
     this.telegram = telegram;
   }
 
@@ -56,9 +58,15 @@ public class AuthController {
     String current = WebSecurityFilter.cookie(request, WebAuthService.COOKIE);
     Optional<TelegramLoginVerifier.TelegramUser> user = telegram.verify(params, Instant.now());
     if (user.isEmpty()) {
+      String start = startLink(chat, script);
+      String hint = params.containsKey("hash") ? "Кнопка устарела или данные Telegram не прошли "
+          + "проверку." : "Telegram открыл ссылку без входа — в окне подтверждения должна стоять "
+          + "галочка «Войти как …».";
       return ResponseEntity.status(HttpStatus.FORBIDDEN).contentType(MediaType.TEXT_HTML)
-          .body(page("Вход не подтверждён", "Telegram не подтвердил вход или кнопка устарела. "
-              + "Нажмите «🛠 Редактор» в чате ещё раз или отправьте <b>/web</b>.", null));
+          .body(page("Вход не подтверждён", hint + (start == null
+              ? " Нажмите «🛠 Редактор» в чате ещё раз." : " Можно войти и без этого: бот "
+              + "пришлёт одноразовую ссылку в личные сообщения."), null, start == null ? null
+              : new String[] {"🔐 Войти через личку с ботом", start}));
     }
     long userId = user.get().id();
     boolean reused = usedSignatures.asMap().putIfAbsent(params.get("hash"), true) != null;
@@ -135,10 +143,29 @@ public class AuthController {
   }
 
   /** Settings needed here, kept small to avoid depending on the whole properties tree. */
-  public record WebSettings(boolean devLogin) {
+  public record WebSettings(boolean devLogin, String botUsername) {
+  }
+
+  /** Deep link into the private chat: /start web_&lt;chat&gt;[_&lt;script&gt;] sends a one-time link. */
+  private String startLink(String chat, String script) {
+    if (botUsername == null || botUsername.isBlank() || !botUsername.matches("\\w{3,64}")) {
+      return null;
+    }
+    String param = "web";
+    if (chat != null && chat.matches("-?\\d{1,20}")) {
+      param += "_" + chat;
+      if (script != null && script.matches("[A-Za-z0-9]{1,20}")) {
+        param += "_" + script;
+      }
+    }
+    return "https://t.me/" + botUsername + "?start=" + param;
   }
 
   private static String page(String title, String text, String token) {
+    return page(title, text, token, null);
+  }
+
+  private static String page(String title, String text, String token, String[] link) {
     String form = token == null ? "" : "<form method=\"post\" action=\"/auth\">"
         + "<input type=\"hidden\" name=\"t\" value=\"" + Html.escape(token).replace("\"", "&quot;")
         + "\"><button class=\"btn btn-primary btn-wide\" type=\"submit\">Войти</button></form>";
@@ -148,7 +175,9 @@ public class AuthController {
         + "<title>" + Html.escape(title) + "</title><link rel=\"stylesheet\" href=\"/app.css\">"
         + "</head><body class=\"auth-page\"><main class=\"auth-card\">"
         + "<div class=\"logo\">⚡</div><h1>" + Html.escape(title) + "</h1><p>" + text + "</p>"
-        + form + "</main>" + (token == null ? "" : "<script src=\"/auth.js\"></script>")
+        + form + (link == null ? "" : "<a class=\"btn btn-primary btn-wide\" href=\""
+        + Html.escape(link[1]).replace("\"", "&quot;") + "\">" + Html.escape(link[0]) + "</a>")
+        + "</main>" + (token == null ? "" : "<script src=\"/auth.js\"></script>")
         + "</body></html>";
   }
 }

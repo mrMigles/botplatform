@@ -274,6 +274,39 @@ class ScriptRuntimeTest {
   }
 
   @Test
+  void botMessagesRememberTheScriptThatSentThem() throws Exception {
+    ru.holyway.botplatform.storage.memory.MemorySentMessageStore store =
+        new ru.holyway.botplatform.storage.memory.MemorySentMessageStore();
+    SentMessages.install(store);
+    try {
+      LoadedScript js = create(J, "on.text('ping', m => m.reply('pong'))");
+      LoadedScript groovy = create(G,
+          "script().when(message.text.eq(\"hey\")).then(message.send(\"ho\"))");
+      ArgumentCaptor<SendMessage> captor = ArgumentCaptor.forClass(SendMessage.class);
+      runtime.dispatch(event("ping"));
+      runtime.dispatch(event("hey"));
+      verify(sender, atLeast(2)).execute(captor.capture());
+      // the mocked sender numbers messages in order; look both up by the ids it returned
+      java.util.List<String> owners = new java.util.ArrayList<>();
+      for (long id = 1000; id < 1050; id++) {
+        store.scriptFor(CHAT, id).ifPresent(owners::add);
+      }
+      assertEquals(List.of(js.record().id(), groovy.record().id()), owners);
+    } finally {
+      SentMessages.install(null);
+    }
+  }
+
+  @Test
+  void dollarNeverInterpolatesSoEnvCanNotLeak() throws Exception {
+    // '$' is escaped before parsing and Groovy treats a \\u0024 escape as a plain character
+    create(G, "script().when(any()).then(message.send(text(\"a=${System.getenv()} "
+        + "b=\\u0024{System.getenv('PATH')}\")))");
+    runtime.dispatch(event("hi"));
+    assertEquals(List.of("a=${System.getenv()} b=${System.getenv('PATH')}"), sent());
+  }
+
+  @Test
   void replaceWithBrokenSourceKeepsOld() throws Exception {
     LoadedScript s = create(G, "script().when(any()).then(message.send(\"old\"))");
     assertThrows(ScriptCompileException.class, () -> runtime.replace(s.record().id(), "script().when("));

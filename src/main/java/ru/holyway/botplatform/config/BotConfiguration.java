@@ -117,6 +117,7 @@ public class BotConfiguration {
         .register(HelpCommands.scriptHelp())
         .register(HelpCommands.scriptExamples())
         .register(scripts.removeCommand())
+        .register(scripts.whoCommand())
         .register(scripts.clearCommand())
         .register(scripts.logsCommand())
         .register(secretCommands.put())

@@ -56,9 +56,9 @@ public class MessageBuilder implements Function<ScriptContext, SendMessage> {
   public Consumer<ScriptContext> send() {
     return s -> {
       try {
-        s.setContextValue("lastMessage", s.sender()
+        s.setContextValue("lastMessage", s.sentId(s.sender()
             .execute(apply(s))
-            .getMessageId().toString());
+            ));
       } catch (TelegramApiException e) {
         LOGGER.error("Error sending message", e);
       }

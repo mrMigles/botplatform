@@ -38,7 +38,8 @@ bot:
     max-per-chat: ${SCRIPTS_MAX_PER_CHAT:100}
     js-timeout: ${SCRIPTS_JS_TIMEOUT:10s}
     http:
-      deny-private-networks: ${SCRIPTS_HTTP_DENY_PRIVATE:false}
+      deny-private-networks: ${SCRIPTS_HTTP_DENY_PRIVATE:true}
+      allowed-internal-hosts: ${SCRIPTS_HTTP_INTERNAL_HOSTS:instaprovider}
   ha:
     enabled: ${HA_ENABLED:true}
     instance-id: ${INSTANCE_ID:}

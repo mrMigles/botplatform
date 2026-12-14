@@ -80,7 +80,7 @@ public final class HelpCommands {
         • <code>request().get|post(url).header(k, v).param(k, v).body(текст).asJson("$.path")|asString()|asXPath(xpath)</code>
         • <code>secret.get("NAME")</code> — значение из /put
 
-        <b>Команды</b>: /list — управление, /logs — ошибки, /put — секреты, /clear — удалить все.
+        <b>Команды</b>: /list — управление, /who — какой скрипт прислал сообщение (реплаем), /logs — ошибки, /put — секреты, /clear — удалить все.
         Изменить скрипт — ответить на его карточку новым кодом, удалить — ответить «-».
         Примеры: /script_examples. Новый удобный синтаксис: /js""");
   }

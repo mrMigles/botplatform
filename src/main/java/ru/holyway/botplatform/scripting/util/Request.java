@@ -41,7 +41,7 @@ public class Request {
       synchronized (Request.class) {
         if (fallbackClient == null) {
           fallbackClient = new ScriptHttpClient(new BotProperties.Http(Duration.ofSeconds(10),
-              Duration.ofSeconds(30), 5_000_000, false));
+              Duration.ofSeconds(30), 5_000_000, true, java.util.List.of("instaprovider")));
         }
       }
     }

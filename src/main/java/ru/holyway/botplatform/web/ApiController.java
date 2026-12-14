@@ -1,5 +1,9 @@
 package ru.holyway.botplatform.web;
 
+import ru.holyway.botplatform.telegram.TelegramBot;
+import ru.holyway.botplatform.telegram.ui.Html;
+import ru.holyway.botplatform.telegram.ui.Telegram;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.Cache;
@@ -97,6 +101,7 @@ public class ApiController {
   private final ScriptHttpClient http;
   private final BotProperties properties;
   private final org.springframework.beans.factory.ObjectProvider<AiAgentService> ai;
+  private final org.springframework.beans.factory.ObjectProvider<TelegramBot> telegram;
   private final Cache<String, IsolatedScriptServices> playgrounds = Caffeine.newBuilder()
       .expireAfterAccess(Duration.ofMinutes(30)).maximumSize(2_000).build();
 
@@ -104,8 +109,10 @@ public class ApiController {
                        ErrorLogStore errors, ExamplesCatalog examples, GroovyDslEngine groovy,
                        JsScriptEngine js, SecretStore secrets, ScriptHttpClient http,
                        BotProperties properties,
-                       org.springframework.beans.factory.ObjectProvider<AiAgentService> ai) {
+                       org.springframework.beans.factory.ObjectProvider<AiAgentService> ai,
+                       org.springframework.beans.factory.ObjectProvider<TelegramBot> telegram) {
     this.ai = ai;
+    this.telegram = telegram;
     this.runtime = runtime;
     this.access = access;
     this.views = views;
@@ -231,7 +238,11 @@ public class ApiController {
                                      @PathVariable String id) {
     LoadedScript script = find(id);
     requireManage(user, script);
-    runtime.delete(id);
+    if (runtime.delete(id)) {
+      notifyChat(script.record().chatId(), "🗑 Скрипт «" + Html.escape(Html.truncate(
+          script.record().title(), 60)) + "» (#" + id + ") удалён в веб-редакторе · "
+          + Html.escape(user.name()));
+    }
     return ResponseEntity.noContent().build();
   }
 
@@ -384,6 +395,15 @@ public class ApiController {
         u == null ? 0 : u.executions(), u == null ? 0 : u.errors(),
         u == null || u.executions() == 0 ? 0 : u.totalMillis() / u.executions(),
         access.canManage(user, s));
+  }
+
+  /** Best effort, off the request thread: the chat sees what happened to its scripts. */
+  private void notifyChat(String chatId, String html) {
+    TelegramBot bot = telegram.getIfAvailable();
+    if (bot == null || !properties.telegram().configured()) {
+      return;
+    }
+    Thread.ofVirtual().start(() -> Telegram.send(bot, chatId, html, null, null));
   }
 
   private LoadedScript find(String id) {

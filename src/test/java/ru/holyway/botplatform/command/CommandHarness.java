@@ -75,6 +75,7 @@ final class CommandHarness {
           }
         }))
         .register(commands.removeCommand())
+        .register(commands.whoCommand())
         .register(commands.clearCommand())
         .register(commands.logsCommand())
         .register(commands.idCommand())
