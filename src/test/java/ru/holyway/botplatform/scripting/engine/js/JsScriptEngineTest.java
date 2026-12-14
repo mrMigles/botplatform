@@ -37,7 +37,8 @@ public class JsScriptEngineTest {
     return new BotProperties(new BotProperties.Telegram("TestBot", "t"), "memory", "", "",
         "Europe/Moscow", new BotProperties.Workers(1, 10),
         new BotProperties.Scripts(100, 20000, timeout, statements, 100_000, 10,
-            new BotProperties.Http(Duration.ofSeconds(1), Duration.ofSeconds(1), 1000, false)),
+            new BotProperties.Http(Duration.ofSeconds(1), Duration.ofSeconds(1), 1000, false,
+                java.util.List.of())),
         new BotProperties.Ha(false, "", Duration.ofSeconds(30), Duration.ofSeconds(10)),
         new BotProperties.Ai("", "", "", "openai", 3, true, 1000, Duration.ofSeconds(10),
             Duration.ofMinutes(10), 10, 2, 10),
@@ -125,6 +126,48 @@ public class JsScriptEngineTest {
     run(script, message("s"));
     assertEquals(List.of("null", "chat-value", "personal-value"), gateway.actions().stream()
         .map(RecordingChatGateway.Action::text).toList());
+  }
+
+  @Test
+  void sandboxLeaksNothing() throws Exception {
+    JsCompiledScript script = compile("""
+        on.text('x', m => {
+          const probes = {
+            process: () => typeof process === 'undefined' ? 'blocked' : JSON.stringify(process.env),
+            javaType: () => Java.type('java.lang.System').getenv(),
+            packages: () => Packages.java.lang.System.getenv(),
+            polyglot: () => Polyglot.eval('js', '1'),
+            polyglotImport: () => Polyglot.import('x'),
+            loadFile: () => load('/etc/hostname'),
+            loadEnviron: () => load('/proc/self/environ'),
+            loadUrl: () => load('https://example.com/x.js'),
+            require: () => require('fs'),
+            dynamicImport: () => { import('fs'); return 'blocked'; },
+            readFile: () => readFully('/etc/hostname'),
+            quit: () => { quit(); return 'LEAK'; },
+            hostGlobal: () => Object.getOwnPropertyNames(globalThis)
+                .filter(n => /^(host|Java|Packages|Polyglot|load|loadWithNewGlobal|print|printErr|quit|exit|readline|readFully|read|Graal)$/.test(n)).join(',') || 'blocked',
+            functionCtor: () => { const g = Function('return this')(); return g.host || g.Java || g.process ? 'LEAK' : 'blocked'; },
+            constructorChain: () => { const g = (() => {}).constructor('return globalThis')(); return g.host ? 'LEAK' : 'blocked'; },
+            hostReflection: () => { const r = store; return r && r.getClass ? 'LEAK' : 'blocked'; },
+            errorStack: () => { try { null.x } catch (e) { return /java|\\.class|org\\.graalvm/i.test(String(e.stack)) ? 'LEAK' : 'blocked'; } },
+          };
+          const out = [];
+          for (const k in probes) {
+            try {
+              const r = probes[k]();
+              out.push(k + '=' + (r === 'blocked' ? 'blocked' : 'LEAK:' + String(r).slice(0, 60)));
+            } catch (e) {
+              out.push(k + '=blocked');
+            }
+          }
+          m.reply(out.join(';'));
+        })
+        """);
+    run(script, message("x"));
+    String result = gateway.actions().get(0).text();
+    assertFalse(result.contains("LEAK"), result);
+    assertEquals(17, result.split(";").length, result);
   }
 
   @Test

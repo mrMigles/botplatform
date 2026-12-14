@@ -426,6 +426,7 @@ public class ScriptRuntime {
     long start = System.nanoTime();
     boolean failed = false;
     HandleResult result = HandleResult.SKIPPED;
+    String previousMarker = SentMessages.begin(script.record.id());
     try {
       if (scheduleIndex >= 0) {
         script.compiled.runSchedule(scheduleIndex, event, services, script.record);
@@ -437,6 +438,7 @@ public class ScriptRuntime {
       failed = true;
       reportError(script.record, e);
     } finally {
+      SentMessages.end(previousMarker);
       long millis = (System.nanoTime() - start) / 1_000_000;
       if (failed || result != HandleResult.SKIPPED) {
         stats.recordExecution(event.chatId(), script.record.id(), millis, failed);

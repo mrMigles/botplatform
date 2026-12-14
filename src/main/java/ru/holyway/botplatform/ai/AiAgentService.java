@@ -522,7 +522,8 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
         + "\n<i>Доработать: ответьте на это сообщение командой /ai …</i>";
     Keyboard keyboard = Keyboard.create()
         .button("📄 Код", "bp:ai:code:" + stored.id())
-        .button("↩️ Откатить", "bp:ai:undo:" + stored.id())
+        .button(replaced.isEmpty() ? "🗑 Удалить фичу" : "↩️ Вернуть как было",
+            "bp:ai:undo:" + stored.id())
         .row().button("📜 Все скрипты", "bp:l:0");
     edit(ctx, status, text, keyboard);
   }
@@ -608,7 +609,7 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
       boolean privateChat = message.getChat() != null && message.getChat().isUserChat();
       if (userId != request.userId() && !privateChat && !permissions.isChatAdmin(chatId, userId)) {
         Telegram.answer(sender, query.getId(),
-            "Откатить может автор запроса или администратор чата", true);
+            "Удалить или вернуть фичу может автор запроса или администратор чата", true);
         return;
       }
       int removed = 0;
@@ -625,9 +626,10 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
       updated.putArray("replaced");
       requests.update(request.finish(request.status(), request.feature(), updated.toString(),
           request.iterations(), request.finishedAt()));
-      Telegram.edit(sender, chatId, message.getMessageId(), "↩️ Фича «"
-          + Html.escape(request.feature()) + "» откатена: удалено скриптов — " + removed
-          + (replaced.isEmpty() ? "" : ", восстановлена предыдущая версия"), null);
+      Telegram.edit(sender, chatId, message.getMessageId(), replaced.isEmpty()
+          ? "🗑 Фича «" + Html.escape(request.feature()) + "» удалена, скриптов: " + removed
+          : "↩️ Фича «" + Html.escape(request.feature()) + "» возвращена к прежней версии "
+              + "(новых скриптов удалено: " + removed + ")", null);
     }
   }
 

@@ -28,6 +28,9 @@ public class CommandRouter {
   private final Map<String, ChatCommand> commands = new LinkedHashMap<>();
   private final Map<String, CallbackHandler> callbacks = new HashMap<>();
   private ScriptCommands scriptCommands;
+  /** Deep links: "/start &lt;prefix&gt;..." in a private chat goes to the handler of the prefix. */
+  private final Map<String, java.util.function.Consumer<CommandContext>> startHandlers =
+      new HashMap<>();
 
   public CommandRouter(String botUsername) {
     this.botUsername = botUsername == null ? "" : botUsername;
@@ -38,6 +41,12 @@ public class CommandRouter {
     if (command instanceof CallbackHandler handler) {
       registerCallbacks(handler);
     }
+    return this;
+  }
+
+  public CommandRouter registerStart(String prefix,
+                                     java.util.function.Consumer<CommandContext> handler) {
+    startHandlers.put(prefix, handler);
     return this;
   }
 
@@ -81,6 +90,19 @@ public class CommandRouter {
     String text = entity.getText();
     Parsed parsed = parse(text, botUsername);
     if (parsed != null && parsed.forUs()) {
+      if ("start".equals(parsed.name()) && !parsed.args().isBlank()) {
+        String prefix = parsed.args().strip().split("_", 2)[0];
+        java.util.function.Consumer<CommandContext> start = startHandlers.get(prefix);
+        if (start != null) {
+          CommandContext ctx = new CommandContext(entity, parsed.name(), parsed.args().strip());
+          try {
+            start.accept(ctx);
+          } catch (Exception e) {
+            LOGGER.error("Deep link /start {} failed", parsed.args(), e);
+          }
+          return true;
+        }
+      }
       ChatCommand command = commands.get(parsed.name());
       if (command != null) {
         CommandContext ctx = new CommandContext(entity, parsed.name(), parsed.args());

@@ -55,6 +55,15 @@ public class StorageConfiguration {
   }
 
   @Bean
+  public ru.holyway.botplatform.storage.SentMessageStore sentMessageStore() {
+    ru.holyway.botplatform.storage.SentMessageStore store = memory()
+        ? new ru.holyway.botplatform.storage.memory.MemorySentMessageStore()
+        : new ru.holyway.botplatform.storage.mongo.MongoSentMessageStore(mongo.getObject());
+    ru.holyway.botplatform.runtime.SentMessages.install(store);
+    return store;
+  }
+
+  @Bean
   public StatsStore statsStore() {
     return memory() ? new MemoryStatsStore() : new MongoStatsStore(mongo.getObject());
   }

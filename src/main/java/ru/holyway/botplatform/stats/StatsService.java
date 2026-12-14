@@ -80,15 +80,30 @@ public class StatsService {
   }
 
   public record Series(List<String> labels, List<Long> messages, List<Long> executions,
-                       List<Long> errors, List<Long> ai, List<Long> aiErrors) {
+                       List<Long> errors, List<Long> ai, List<Long> aiErrors,
+                       List<Long> tokens) {
+  }
+
+  /** LLM spend; cost in micro-USD. Never carries what was asked: prompts stay private. */
+  public record TokenUsage(long input, long output, long microUsd) {
+    public long total() {
+      return input + output;
+    }
+
+    public double usd() {
+      return microUsd / 1_000_000.0;
+    }
+  }
+
+  public record ChatSpend(String chatId, String name, long tokens, long microUsd, long requests) {
   }
 
   public record ScriptSummary(int total, int groovy, int js, int disabled, int broken,
                               int review, int scheduled, int fromAi, int chats) {
   }
 
-  public record AiSummary(long requests, long done, long failed, long rejected,
-                          List<AiRequest> recent) {
+  /** Counts only: the request texts are sensitive and never leave the AI request store. */
+  public record AiSummary(long requests, long done, long failed, long rejected, long users) {
   }
 
   private final StatsStore store;
@@ -148,6 +163,7 @@ public class StatsService {
     long[] errors = new long[count];
     long[] ai = new long[count];
     long[] aiErrors = new long[count];
+    long[] tokens = new long[count];
     DateTimeFormatter format = DateTimeFormatter.ofPattern(period.pattern).withZone(zone);
     for (int i = 0; i < count; i++) {
       labels.add(format.format(Instant.ofEpochSecond((firstBucket + i) * bucketSeconds)));
@@ -162,13 +178,50 @@ public class StatsService {
       } else if (StatDelta.AI.equals(d.scriptId())) {
         ai[index] += d.executions();
         aiErrors[index] += d.errors();
+      } else if (StatDelta.TOKENS.equals(d.scriptId())) {
+        tokens[index] += d.executions() + d.errors();
       } else if (!d.special()) {
         executions[index] += d.executions();
         errors[index] += d.errors();
       }
     }
     return new Series(labels, list(messages), list(executions), list(errors), list(ai),
-        list(aiErrors));
+        list(aiErrors), list(tokens));
+  }
+
+  public TokenUsage tokens(Collection<StatDelta> buckets) {
+    long in = 0;
+    long out = 0;
+    long cost = 0;
+    for (StatDelta d : buckets) {
+      if (StatDelta.TOKENS.equals(d.scriptId())) {
+        in += d.executions();
+        out += d.errors();
+        cost += d.totalMillis();
+      }
+    }
+    return new TokenUsage(in, out, cost);
+  }
+
+  /** Chats by LLM cost (then tokens). */
+  public List<ChatSpend> spendByChat(Collection<StatDelta> buckets, int limit) {
+    Map<String, long[]> byChat = new HashMap<>();
+    for (StatDelta d : buckets) {
+      if (StatDelta.TOKENS.equals(d.scriptId())) {
+        long[] v = byChat.computeIfAbsent(d.chatId(), k -> new long[3]);
+        v[0] += d.executions() + d.errors();
+        v[1] += d.totalMillis();
+      } else if (StatDelta.AI.equals(d.scriptId())) {
+        byChat.computeIfAbsent(d.chatId(), k -> new long[3])[2] += d.executions();
+      }
+    }
+    return byChat.entrySet().stream()
+        .sorted(Comparator.comparingLong((Map.Entry<String, long[]> e) -> e.getValue()[1])
+            .thenComparingLong(e -> e.getValue()[0]).reversed())
+        .limit(limit)
+        .map(e -> new ChatSpend(e.getKey(), chatName(e.getKey()), e.getValue()[0],
+            e.getValue()[1], e.getValue()[2]))
+        .toList();
   }
 
   private static List<Long> list(long[] values) {
@@ -264,9 +317,8 @@ public class StatsService {
     long done = all.stream().filter(r -> AiRequest.DONE.equals(r.status())).count();
     long failed = all.stream().filter(r -> AiRequest.FAILED.equals(r.status())).count();
     long rejected = all.stream().filter(r -> AiRequest.REJECTED.equals(r.status())).count();
-    List<AiRequest> recent = all.stream()
-        .sorted(Comparator.comparing(AiRequest::createdAt).reversed()).limit(5).toList();
-    return new AiSummary(all.size(), done, failed, rejected, recent);
+    long users = all.stream().map(AiRequest::userId).distinct().count();
+    return new AiSummary(all.size(), done, failed, rejected, users);
   }
 
   public int knownChats() {

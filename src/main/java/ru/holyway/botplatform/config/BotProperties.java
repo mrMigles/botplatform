@@ -76,9 +76,10 @@ public record BotProperties(
       @DefaultValue("30s") Duration readTimeout,
       /* Maximum response body that a script may download. */
       @DefaultValue("5000000") int maxResponseBytes,
-      /* Block requests to private/loopback networks (SSRF protection). Off by default because
-       * existing scripts call services from the same docker network. */
-      @DefaultValue("false") boolean denyPrivateNetworks) {
+      /* Block requests to private/loopback networks (SSRF protection). */
+      @DefaultValue("true") boolean denyPrivateNetworks,
+      /* Internal services scripts may still call, by exact host name (docker service names). */
+      @DefaultValue("instaprovider") java.util.List<String> allowedInternalHosts) {
   }
 
   /** High availability: several instances, only the leader polls Telegram and runs cron. */

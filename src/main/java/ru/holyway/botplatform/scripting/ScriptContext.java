@@ -90,4 +90,14 @@ public class ScriptContext {
   public void setContextValue(String key, String value) {
     contextMap.put(key, value);
   }
+
+  /** Id of a message the script just sent; remembered (with its real chat) for /who. */
+  public String sentId(org.telegram.telegrambots.meta.api.objects.Message sent) {
+    if (sent.getChatId() != null && sent.getMessageId() != null) {
+      ru.holyway.botplatform.runtime.SentMessages.record(String.valueOf(sent.getChatId()),
+          sent.getMessageId());
+    }
+    return String.valueOf(sent.getMessageId());
+  }
+
 }

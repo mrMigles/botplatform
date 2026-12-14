@@ -55,7 +55,8 @@ public class ScriptHttpClient implements Closeable {
   public ScriptHttpClient(BotProperties.Http settings) {
     this.maxResponseBytes = settings.maxResponseBytes();
     DnsResolver dns = settings.denyPrivateNetworks()
-        ? new PublicOnlyDnsResolver() : SystemDefaultDnsResolver.INSTANCE;
+        ? new PublicOnlyDnsResolver(settings.allowedInternalHosts())
+        : SystemDefaultDnsResolver.INSTANCE;
     PoolingHttpClientConnectionManager connections = PoolingHttpClientConnectionManagerBuilder
         .create()
         .setDnsResolver(dns)
@@ -155,9 +156,24 @@ public class ScriptHttpClient implements Closeable {
   /** Resolves names but refuses loopback, private, link-local and other internal addresses. */
   static final class PublicOnlyDnsResolver implements DnsResolver {
 
+    private final java.util.Set<String> allowedInternal;
+
+    PublicOnlyDnsResolver() {
+      this(List.of());
+    }
+
+    PublicOnlyDnsResolver(List<String> allowedInternal) {
+      this.allowedInternal = allowedInternal == null ? java.util.Set.of()
+          : allowedInternal.stream().map(h -> h.strip().toLowerCase(java.util.Locale.ROOT))
+              .filter(h -> !h.isEmpty()).collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
     @Override
     public InetAddress[] resolve(String host) throws UnknownHostException {
       InetAddress[] all = SystemDefaultDnsResolver.INSTANCE.resolve(host);
+      if (allowedInternal.contains(host.toLowerCase(java.util.Locale.ROOT))) {
+        return all; // explicitly allowed internal service (exact name, no IP literals)
+      }
       InetAddress[] allowed = Arrays.stream(all).filter(a -> !isInternal(a))
           .toArray(InetAddress[]::new);
       if (allowed.length == 0) {

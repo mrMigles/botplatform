@@ -1,5 +1,7 @@
 package ru.holyway.botplatform.scripting.engine.js;
 
+import ru.holyway.botplatform.runtime.SentMessages;
+
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -139,33 +141,35 @@ public final class JsHost {
   @HostAccess.Export
   public int send(String chat, String text, String optionsJson) throws Exception {
     action("Отправка сообщений", chat, false);
-    return gateway.send(chat, text, options(optionsJson));
+    return SentMessages.sent(chat, gateway.send(chat, text, options(optionsJson)));
   }
 
   @HostAccess.Export
   public int sendMedia(String kind, String chat, String url, String caption, String optionsJson)
       throws Exception {
     action("Отправка медиа", chat, false);
-    return gateway.sendMedia(kind, chat, url, caption, options(optionsJson));
+    return SentMessages.sent(chat, gateway.sendMedia(kind, chat, url, caption,
+        options(optionsJson)));
   }
 
   @HostAccess.Export
   public int sendSticker(String chat, String fileId, String optionsJson) throws Exception {
     action("Отправка стикеров", chat, false);
-    return gateway.sendSticker(chat, fileId, options(optionsJson));
+    return SentMessages.sent(chat, gateway.sendSticker(chat, fileId, options(optionsJson)));
   }
 
   @HostAccess.Export
   public int sendRandomSticker(String chat, String set, String emoji, String optionsJson)
       throws Exception {
     action("Отправка стикеров", chat, false);
-    return gateway.sendRandomSticker(chat, set, emoji, options(optionsJson));
+    return SentMessages.sent(chat, gateway.sendRandomSticker(chat, set, emoji,
+        options(optionsJson)));
   }
 
   @HostAccess.Export
   public int sendDice(String chat, String emoji, String optionsJson) throws Exception {
     action("Отправка кубика", chat, false);
-    return gateway.sendDice(chat, emoji, options(optionsJson));
+    return SentMessages.sent(chat, gateway.sendDice(chat, emoji, options(optionsJson)));
   }
 
   @HostAccess.Export
@@ -187,7 +191,7 @@ public final class JsHost {
     if (!fromChat.equals(chatId)) {
       services.checkChatAccess(chatId, ownerId, fromChat, false);
     }
-    return gateway.forward(toChat, fromChat, messageId);
+    return SentMessages.sent(toChat, gateway.forward(toChat, fromChat, messageId));
   }
 
   @HostAccess.Export

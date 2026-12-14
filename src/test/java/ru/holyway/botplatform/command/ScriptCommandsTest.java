@@ -148,6 +148,35 @@ class ScriptCommandsTest {
   }
 
   @Test
+  void whoFindsTheScriptBehindABotMessage() throws Exception {
+    ru.holyway.botplatform.storage.memory.MemorySentMessageStore store =
+        new ru.holyway.botplatform.storage.memory.MemorySentMessageStore();
+    ru.holyway.botplatform.runtime.SentMessages.install(store);
+    try {
+      LoadedScript s = h.runtime.create(CHAT, "js", "on.text('ping', m => m.reply('pong'))",
+          OWNER, null, null, "chat");
+      store.record(CHAT, 555, s.record().id());
+      org.telegram.telegrambots.meta.api.objects.Message bot =
+          ru.holyway.botplatform.runtime.RuntimeTestSupport.message("pong", 1, 555);
+      bot.getFrom().setIsBot(true);
+      org.telegram.telegrambots.meta.api.objects.Message who =
+          ru.holyway.botplatform.runtime.RuntimeTestSupport.message("/who", STRANGER, 556);
+      who.setReplyToMessage(bot);
+      h.router.handleMessage(new ru.holyway.botplatform.telegram.TelegramMessageEntity(who, null,
+          h.sender));
+      assertTrue(h.lastSent().getText().startsWith("📜 #" + s.record().id()),
+          h.lastSent().getText());
+
+      bot.setMessageId(557);
+      h.router.handleMessage(new ru.holyway.botplatform.telegram.TelegramMessageEntity(who, null,
+          h.sender));
+      assertTrue(h.lastSent().getText().startsWith("🤷"), h.lastSent().getText());
+    } finally {
+      ru.holyway.botplatform.runtime.SentMessages.install(null);
+    }
+  }
+
+  @Test
   void adminMayEditSomeoneElsesScript() {
     h.say(OWNER, NOTHING);
     String card = h.lastSent().getText();
