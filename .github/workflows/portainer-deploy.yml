@@ -170,8 +170,9 @@ jobs:
               "prune": True,
               "pullImage": True,
           }
+          # Portainer expects endpointId as a query parameter of the update call
           deploy_request = request.Request(
-              f"{base}/api/stacks/{stack_id}",
+              f"{base}/api/stacks/{stack_id}?endpointId={endpoint_id}",
               data=json.dumps(payload).encode(),
               headers=headers,
               method="PUT",
