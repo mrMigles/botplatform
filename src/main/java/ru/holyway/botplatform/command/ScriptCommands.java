@@ -18,22 +18,43 @@ import ru.holyway.botplatform.telegram.ui.Html;
 import ru.holyway.botplatform.telegram.ui.Keyboard;
 import ru.holyway.botplatform.telegram.ui.Telegram;
 
+import java.security.SecureRandom;
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
+
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import org.telegram.telegrambots.meta.api.objects.MessageEntity;
+import org.telegram.telegrambots.meta.api.objects.User;
 
 /**
  * Creating, editing and removing scripts from the chat, plus /clear, /logs and /id.
  */
 public class ScriptCommands implements CallbackHandler {
 
+  /** A forwarded script waiting for the "install" tap; tokens keep the code out of callbacks. */
+  private record PendingInstall(String chatId, String engine, String source) {
+  }
+
   private final ScriptRuntime runtime;
   private final ScriptViews views;
   private final ErrorLogStore errors;
+  private final String botUsername;
+  private final Cache<String, PendingInstall> pending = Caffeine.newBuilder()
+      .expireAfterWrite(Duration.ofHours(24)).maximumSize(10_000).build();
+  private final SecureRandom random = new SecureRandom();
 
   public ScriptCommands(ScriptRuntime runtime, ScriptViews views, ErrorLogStore errors) {
+    this(runtime, views, errors, "");
+  }
+
+  public ScriptCommands(ScriptRuntime runtime, ScriptViews views, ErrorLogStore errors,
+                        String botUsername) {
     this.runtime = runtime;
     this.views = views;
     this.errors = errors;
+    this.botUsername = botUsername == null ? "" : botUsername;
   }
 
   // ------------------------------------------------------------------ plain text triggers
@@ -48,6 +69,10 @@ public class ScriptCommands implements CallbackHandler {
     String text = entity.getText();
     if (text == null) {
       return false;
+    }
+    if (forwardedFromUs(entity.getMessage()) && ScriptViews.cardId(text) != null) {
+      offerInstall(new CommandContext(entity, "", ""), entity.getMessage());
+      return true;
     }
     Message replyTo = entity.getMessage().getReplyToMessage();
     LoadedScript replied = replyTo == null ? null : repliedScript(entity.getChatId(), replyTo);
@@ -72,6 +97,83 @@ public class ScriptCommands implements CallbackHandler {
       return true;
     }
     return false;
+  }
+
+  /** Telegram itself sets the forward origin, so a card forwarded from us is genuine. */
+  boolean forwardedFromUs(Message message) {
+    User from = message.getForwardFrom();
+    return from != null && Boolean.TRUE.equals(from.getIsBot())
+        && (botUsername.isEmpty() || botUsername.equalsIgnoreCase(from.getUserName()));
+  }
+
+  /** A script card forwarded into a chat: offer to install its code there with one tap. */
+  private void offerInstall(CommandContext ctx, Message card) {
+    String text = card.getText();
+    MessageEntity pre = card.getEntities() == null ? null : card.getEntities().stream()
+        .filter(e -> "pre".equals(e.getType())).findFirst().orElse(null);
+    if (pre == null) {
+      ctx.reply("В пересланной карточке нет кода скрипта");
+      return;
+    }
+    String code = text.substring(pre.getOffset(), pre.getOffset() + pre.getLength());
+    String engine = "javascript".equals(pre.getLanguage()) ? ScriptRecord.ENGINE_JS
+        : code.startsWith(GroovyDslEngine.PREFIX) ? ScriptRecord.ENGINE_GROOVY
+        : ScriptRecord.ENGINE_JS;
+    if (text.contains(ScriptViews.CUT_NOTE)) {
+      String shown = code.endsWith("\n…") ? code.substring(0, code.length() - 2) : code;
+      String full = runtime.find(ScriptViews.cardId(text)).map(s -> s.record().source())
+          .filter(s -> s.startsWith(shown)).orElse(null);
+      if (full == null) {
+        ctx.reply("Код в карточке обрезан, а сам скрипт уже изменили или удалили. Попросите "
+            + "автора прислать свежую карточку или «📤 Поделиться».");
+        return;
+      }
+      code = full;
+    }
+    LoadedScript existing = runtime.findBySource(ctx.chatId(), code).orElse(null);
+    if (existing != null) {
+      ctx.reply("Такой скрипт уже есть в этом чате: #" + existing.record().id());
+      return;
+    }
+    String token = token();
+    pending.put(token, new PendingInstall(ctx.chatId(), engine, code));
+    String language = ScriptRecord.ENGINE_JS.equals(engine) ? "JS v2" : "Groovy v1";
+    ctx.reply("📥 Это скрипт (" + language + "). Установить его в этот чат? Автором станет "
+            + "тот, кто нажмёт кнопку.",
+        Keyboard.create().button("✅ Установить", "bp:in:" + token)
+            .button("✖ Не надо", "bp:x").build());
+  }
+
+  private String token() {
+    String alphabet = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    StringBuilder sb = new StringBuilder();
+    for (int i = 0; i < 12; i++) {
+      sb.append(alphabet.charAt(random.nextInt(alphabet.length())));
+    }
+    return sb.toString();
+  }
+
+  private void install(CallbackQuery query, Message message, String token, AbsSender sender) {
+    String chatId = String.valueOf(message.getChatId());
+    PendingInstall install = pending.getIfPresent(token);
+    if (install == null || !install.chatId().equals(chatId)) {
+      Telegram.answer(sender, query.getId(), "Предложение устарело — перешлите карточку ещё раз",
+          true);
+      return;
+    }
+    try {
+      LoadedScript script = runtime.create(chatId, install.engine(), install.source(),
+          query.getFrom().getId(), null, null, "chat");
+      pending.invalidate(token);
+      Telegram.edit(sender, chatId, message.getMessageId(), views.card(script, null),
+          ScriptViews.cardKeyboard(script, false).build());
+      Telegram.answer(sender, query.getId(), "Скрипт установлен", false);
+    } catch (ScriptCompileException e) {
+      Telegram.answer(sender, query.getId(), Html.truncate("Ошибка компиляции: "
+          + e.getMessage(), 190), true);
+    } catch (ScriptRuntime.LimitExceededException e) {
+      Telegram.answer(sender, query.getId(), Html.truncate(e.getMessage(), 190), true);
+    }
   }
 
   /** The script a bot message refers to: new style card or legacy raw script text. */
@@ -292,11 +394,15 @@ public class ScriptCommands implements CallbackHandler {
 
   @Override
   public Set<String> prefixes() {
-    return Set.of("clr");
+    return Set.of("clr", "in");
   }
 
   @Override
   public void handle(CallbackQuery query, Message message, String[] parts, AbsSender sender) {
+    if (parts[1].equals("in")) {
+      install(query, message, parts.length > 2 ? parts[2] : "", sender);
+      return;
+    }
     String chatId = String.valueOf(message.getChatId());
     long userId = query.getFrom().getId();
     boolean privateChat = message.getChat() != null && message.getChat().isUserChat();

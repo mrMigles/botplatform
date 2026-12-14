@@ -138,11 +138,26 @@ public class ScriptViews {
     boolean cut = code.length() > MAX_CODE;
     text.append('\n').append(Html.pre(cut ? code.substring(0, MAX_CODE) + "\n…" : code, language));
     if (cut) {
-      text.append("\nКод обрезан — полный текст кнопкой «📄 Файлом».");
+      text.append('\n').append(CUT_NOTE);
     }
     text.append("\n<i>Ответьте на это сообщение новым кодом, чтобы изменить скрипт.</i>");
     return text.toString();
   }
+
+  /** Longest share message Telegram accepts (4096) with some room. */
+  static final int MAX_SHARE = 4000;
+
+  /**
+   * The text that installs the script wherever it is sent or forwarded: "/js code" for v2,
+   * the bare "script()..." source for v1. Null when the code does not fit into a message.
+   */
+  public static String shareText(ScriptRecord r) {
+    String text = ScriptRecord.ENGINE_JS.equals(r.engine()) ? "/js " + r.source() : r.source();
+    return text.length() > MAX_SHARE ? null : text;
+  }
+
+  /** Marks a card whose code was cut: the full source is then taken from the script itself. */
+  static final String CUT_NOTE = "Код обрезан — полный текст кнопкой «📄 Файлом».";
 
   public static Keyboard cardKeyboard(LoadedScript s, boolean backToList) {
     String id = s.record().id();
@@ -152,6 +167,8 @@ public class ScriptViews {
         .row()
         .button("📄 Файлом", "bp:c:" + id)
         .button("⚠️ Ошибки", "bp:e:" + id)
+        .row()
+        .button("📤 Поделиться", "bp:S:" + id)
         .row();
     if (webEnabled) {
       keyboard.editor("🛠 Открыть в редакторе", s.record().chatId(), id).row();

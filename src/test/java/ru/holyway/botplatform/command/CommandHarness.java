@@ -53,7 +53,7 @@ final class CommandHarness {
         inv -> ((long) inv.getArgument(1)) == ADMIN
             || inv.getArgument(0).equals(String.valueOf((long) inv.getArgument(1))));
     views = new ScriptViews(fixture.statsStore, fixture.stats, permissions, fixture.properties);
-    commands = new ScriptCommands(runtime, views, fixture.errors);
+    commands = new ScriptCommands(runtime, views, fixture.errors, "TestBot");
     list = new ScriptListUi(runtime, views, fixture.errors);
     router = new CommandRouter("TestBot")
         .register(HelpCommands.help(() -> "COMMANDS"))
