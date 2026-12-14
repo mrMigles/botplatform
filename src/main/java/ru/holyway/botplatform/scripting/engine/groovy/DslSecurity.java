@@ -77,7 +77,11 @@ public final class DslSecurity {
       // harmless String / Number helpers
       "toUpperCase", "toLowerCase", "trim", "strip", "length", "substring", "contains",
       "startsWith", "endsWith", "isEmpty", "isBlank", "equalsIgnoreCase", "equals", "toString",
-      "intValue", "longValue", "doubleValue", "indexOf", "lastIndexOf", "charAt", "concat");
+      "intValue", "longValue", "doubleValue", "indexOf", "lastIndexOf", "charAt", "concat",
+      // pure helpers the old blacklist allowed (Math.*, GDK conversions, collections)
+      "abs", "max", "min", "floor", "ceil", "sqrt", "signum", "format", "join", "toInteger",
+      "toLong", "toDouble", "toBigDecimal", "isNumber", "isInteger", "first", "keySet",
+      "containsKey", "getAt", "plus", "minus", "div");
 
   public static final Set<String> ALLOWED_METHODS;
   public static final Set<String> ALLOWED_PROPERTIES;
