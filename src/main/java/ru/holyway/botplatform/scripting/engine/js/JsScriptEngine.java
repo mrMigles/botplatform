@@ -240,6 +240,11 @@ public class JsScriptEngine implements ScriptEngine {
   /** Nothing is reachable while registering handlers; phases make sure of it. */
   private static final class CompileTimeServices implements ru.holyway.botplatform.scripting.ScriptServices {
     @Override
+    public void checkOwnChatAdmin(String chatId, long ownerId, String source) {
+      throw new IllegalStateException("действия недоступны при компиляции");
+    }
+
+    @Override
     public ru.holyway.botplatform.storage.ChatKvStore kv() {
       throw new IllegalStateException("store недоступен при компиляции");
     }

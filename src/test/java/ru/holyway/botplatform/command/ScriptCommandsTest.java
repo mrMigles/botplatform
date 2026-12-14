@@ -171,6 +171,14 @@ class ScriptCommandsTest {
       h.router.handleMessage(new ru.holyway.botplatform.telegram.TelegramMessageEntity(who, null,
           h.sender));
       assertTrue(h.lastSent().getText().startsWith("🤷"), h.lastSent().getText());
+
+      LoadedScript foreign = h.runtime.create("-100999", "js",
+          "on.text('ping', m => m.reply('pong'))", OWNER, null, null, "chat");
+      store.record(CHAT, 557, foreign.record().id());
+      h.router.handleMessage(new ru.holyway.botplatform.telegram.TelegramMessageEntity(who, null,
+          h.sender));
+      assertFalse(h.lastSent().getText().contains(foreign.record().id()),
+          "scripts of other chats stay private: " + h.lastSent().getText());
     } finally {
       ru.holyway.botplatform.runtime.SentMessages.install(null);
     }

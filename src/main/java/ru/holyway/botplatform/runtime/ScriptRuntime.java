@@ -232,7 +232,9 @@ public class ScriptRuntime {
     }
     validate(current.record.chatId(), newSource, id);
     ScriptRecord record = current.record.withSource(newSource.strip(), now());
-    if (editorId != 0 && record.ownerId() != 0 && record.ownerId() != editorId) {
+    if (editorId != 0 && record.ownerId() != editorId) {
+      // whoever rewrites a script becomes its author (also for legacy scripts without one), so
+      // the new code never runs with someone else's rights
       record = record.withOwner(editorId);
     }
     CompiledScript compiled = engine(record.engine()).compile(record, true);

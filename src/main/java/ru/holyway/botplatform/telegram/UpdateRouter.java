@@ -80,6 +80,13 @@ public class UpdateRouter implements UpdateHandler {
 
   private void handleCallback(CallbackQuery query, AbsSender sender) {
     if (commands.isOwnCallback(query)) {
+      Message source = query.getMessage() instanceof Message m ? m : null;
+      if (source != null && ru.holyway.botplatform.runtime.SentMessages.sentByScript(
+          String.valueOf(source.getChatId()), source.getMessageId())) {
+        // a script forged a bot menu button: never act on it with the presser's rights
+        Telegram.answer(sender, query.getId(), "Кнопка недействительна", true);
+        return;
+      }
       commands.handleCallback(query, sender);
       return;
     }

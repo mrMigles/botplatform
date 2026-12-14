@@ -96,6 +96,12 @@ public class AuthController {
   @PostMapping(value = "/auth", produces = MediaType.TEXT_HTML_VALUE)
   public ResponseEntity<String> login(@RequestParam("t") String token,
                                       HttpServletRequest request) {
+    if (!WebSecurityFilter.sameOrigin(request)
+        || "cross-site".equals(request.getHeader("Sec-Fetch-Site"))) {
+      // another site must not sign the browser into someone else's account (login CSRF)
+      return ResponseEntity.status(HttpStatus.FORBIDDEN).contentType(MediaType.TEXT_HTML)
+          .body(page("Вход отклонён", "Откройте ссылку для входа заново.", null));
+    }
     String current = WebSecurityFilter.cookie(request, WebAuthService.COOKIE);
     Optional<WebAuthService.Login> session = auth.login(token, current);
     if (session.isEmpty()) {

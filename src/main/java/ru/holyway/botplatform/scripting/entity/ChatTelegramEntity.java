@@ -38,6 +38,7 @@ public class ChatTelegramEntity {
       try {
         String target = getId().apply(scriptContext);
         scriptContext.checkChatAccess(target, true);
+        scriptContext.checkOwnChatAdmin(target, id);
         scriptContext.sender()
             .execute(DeleteMessage.builder().chatId(target).messageId(id).build());
       } catch (TelegramApiException e) {
@@ -56,6 +57,7 @@ public class ChatTelegramEntity {
       try {
         String target = getId().apply(scriptContext);
         scriptContext.checkChatAccess(target, true);
+        scriptContext.checkOwnChatAdmin(target, null);
         scriptContext.sender().execute(SetChatTitle.builder().chatId(target).title(title.apply(scriptContext)).build());
       } catch (TelegramApiException e) {
         LOGGER.error("Error occurred during execution: ", e);
@@ -69,6 +71,7 @@ public class ChatTelegramEntity {
       try {
         String target = getId().apply(scriptContext);
         scriptContext.checkChatAccess(target, true);
+        scriptContext.checkOwnChatAdmin(target, null);
         scriptContext.sender().execute(SetChatTitle.builder().chatId(target).title(title).build());
       } catch (TelegramApiException e) {
         LOGGER.error("Error occurred during execution: ", e);

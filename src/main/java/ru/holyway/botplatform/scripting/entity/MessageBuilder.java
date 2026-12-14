@@ -36,7 +36,9 @@ public class MessageBuilder implements Function<ScriptContext, SendMessage> {
       for (Map.Entry<Function<ScriptContext, String>, Function<ScriptContext, String>> button : buttons.entrySet()) {
         InlineKeyboardButton inlineKeyboardButton = new InlineKeyboardButton();
         inlineKeyboardButton.setText(button.getKey().apply(scriptContext));
-        inlineKeyboardButton.setCallbackData(button.getValue().apply(scriptContext));
+        String data = button.getValue().apply(scriptContext);
+        ru.holyway.botplatform.scripting.engine.js.ReservedCallbacks.check(data);
+        inlineKeyboardButton.setCallbackData(data);
         inlineKeyboardButtons.add(inlineKeyboardButton);
       }
       keyboard.add(inlineKeyboardButtons);

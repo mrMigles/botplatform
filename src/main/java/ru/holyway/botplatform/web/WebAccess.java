@@ -17,9 +17,9 @@ import java.util.concurrent.Executors;
 
 /**
  * Authorization of the web editor. Everybody, bot admins included, sees only the chats where they
- * are a member right now (checked with Telegram, cached) and their own private chat. Inside a
- * chat, its administrators (and bot admins who are members) see and manage every script; other
- * members see and manage only scripts they wrote, and may create new ones.
+ * are a member right now (checked with Telegram, cached for seconds) and their own private chat.
+ * Inside a chat, its Telegram administrators see and manage every script; other members, bot
+ * admins included, see and manage only scripts they wrote, and may create new ones.
  */
 public class WebAccess {
 
@@ -65,6 +65,9 @@ public class WebAccess {
     chats.all().forEach(c -> ids.add(c.chatId()));
     List<CompletableFuture<ChatView>> views = new ArrayList<>();
     for (String id : ids) {
+      if (!canonicalChatId(id)) {
+        continue;
+      }
       views.add(CompletableFuture.supplyAsync(() -> view(user, id), LOOKUPS));
     }
     List<ChatView> result = new ArrayList<>();
@@ -105,7 +108,25 @@ public class WebAccess {
    * chats the admin is not in.
    */
   public boolean canView(WebUser user, String chatId) {
+    if (!canonicalChatId(chatId)) {
+      return false;
+    }
     return trustAll || chatId.equals(String.valueOf(user.id())) || isMember(user, chatId);
+  }
+
+  /**
+   * Only the exact form Telegram uses ("-100123", "42"): "+42", "042" or " 42" name the same
+   * chat for Telegram but would be a different chat for the scripts, stats and limits.
+   */
+  public static boolean canonicalChatId(String chatId) {
+    if (chatId == null || !chatId.matches("-?[1-9]\\d{0,19}")) {
+      return false;
+    }
+    try {
+      return String.valueOf(Long.parseLong(chatId)).equals(chatId);
+    } catch (NumberFormatException e) {
+      return false;
+    }
   }
 
   private boolean isMember(WebUser user, String chatId) {

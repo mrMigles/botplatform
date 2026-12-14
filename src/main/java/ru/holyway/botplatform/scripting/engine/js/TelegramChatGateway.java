@@ -40,7 +40,9 @@ public class TelegramChatGateway implements ChatGateway {
         if (b.url() != null) {
           button.setUrl(b.url());
         } else {
-          button.setCallbackData(b.data() == null ? b.text() : b.data());
+          String data = b.data() == null ? b.text() : b.data();
+          ReservedCallbacks.check(data);
+          button.setCallbackData(data);
         }
         buttons.add(button);
       }

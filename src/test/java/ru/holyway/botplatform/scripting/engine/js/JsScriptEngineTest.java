@@ -389,4 +389,53 @@ public class JsScriptEngineTest {
   void orderFromSetup() throws Exception {
     assertEquals(5, compile("setup({order: 5}); on.text('a', m => 1)").order());
   }
+
+  @Test
+  void deletingPeoplesMessagesNeedsAnAdminsScript() throws Exception {
+    JsCompiledScript script = compile("on.text(/^(x|y)$/, m => m.text === 'x' ? m.delete() "
+        + ": chat.delete(1234))");
+    services = new IsolatedScriptServices(null, 10) {
+      @Override
+      public void checkOwnChatAdmin(String chatId, long ownerId, String source) {
+        throw new SecurityException("only admins");
+      }
+    };
+    assertThrows(SecurityException.class, () -> run(script, message("x")));
+    assertTrue(gateway.actions().isEmpty());
+
+    ru.holyway.botplatform.storage.memory.MemorySentMessageStore store =
+        new ru.holyway.botplatform.storage.memory.MemorySentMessageStore();
+    ru.holyway.botplatform.runtime.SentMessages.install(store);
+    try {
+      store.record(CHAT, 1234, "s1"); // the bot's own message may still be cleaned up
+      run(script, message("y"));
+      assertEquals("delete", gateway.actions().get(0).type());
+    } finally {
+      ru.holyway.botplatform.runtime.SentMessages.install(null);
+    }
+  }
+
+  @Test
+  void buttonsCannotImpersonateBotControls() throws Exception {
+    for (String data : List.of("bp:D:abc", "script:1")) {
+      JsCompiledScript script = compile("on.text('x', m => chat.send('t', {buttons: [[{text: 'ok',"
+          + " data: '" + data + "'}]]}))");
+      assertThrows(RuntimeException.class, () -> run(script, message("x")), data);
+    }
+    assertTrue(gateway.actions().isEmpty());
+  }
+
+  @Test
+  void hugeBuffersAreRefused() throws Exception {
+    for (String alloc : List.of("new ArrayBuffer(2e9)", "new Float64Array(5e8)",
+        "new Uint8Array({length: 2e9})", "new ArrayBuffer(8, {maxByteLength: 2e9})",
+        "new ArrayBuffer(8).constructor(2e9)", "Reflect.construct(Uint8Array, [2e9])")) {
+      JsCompiledScript script = compile("on.text('x', m => { " + alloc + "; m.reply('made') })");
+      assertThrows(RuntimeException.class, () -> run(script, message("x")), alloc);
+    }
+    JsCompiledScript small = compile("on.text('x', m => m.reply(String(new Uint8Array(16).length)))");
+    run(small, message("x"));
+    assertEquals(List.of("16"), gateway.actions().stream()
+        .map(RecordingChatGateway.Action::text).toList());
+  }
 }

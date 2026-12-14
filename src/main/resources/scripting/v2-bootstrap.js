@@ -6,8 +6,49 @@
 
   for (const name of ['load', 'loadWithNewGlobal', 'print', 'printErr', 'quit', 'exit', 'Graal',
     'Polyglot', 'Java', 'Packages', 'java', 'javax', 'com', 'org', 'net', 'edu', 'readline',
-    'readbuffer', 'read', 'console']) {
+    'readbuffer', 'read', 'console', 'javafx', 'SharedArrayBuffer', 'Atomics']) {
     try { delete globalThis[name]; } catch (e) { /* ignore */ }
+  }
+
+  // Binary buffers live outside the string limit: cap every way to allocate one.
+  const MAX_BUFFER = 8 * 1024 * 1024;
+  const tooBig = () => new RangeError('Слишком большой буфер: максимум 8 МБ');
+  const bytes = (n, per) => (typeof n === 'number' ? n : Number(n)) * per;
+  for (const name of ['ArrayBuffer', 'Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array',
+    'Uint16Array', 'Int32Array', 'Uint32Array', 'Float32Array', 'Float64Array', 'BigInt64Array',
+    'BigUint64Array']) {
+    const Original = globalThis[name];
+    if (typeof Original !== 'function') continue;
+    const per = Original.BYTES_PER_ELEMENT || 1;
+    const guarded = new Proxy(Original, {
+      construct(target, args, newTarget) {
+        const first = args[0];
+        if (first !== null && typeof first === 'object' && !(first instanceof Original)) {
+          const length = first.byteLength !== undefined && name !== 'ArrayBuffer'
+            ? first.byteLength / per : first.length;
+          if (bytes(length || 0, per) > MAX_BUFFER) throw tooBig();
+        } else if (first !== null && typeof first !== 'object' && bytes(first || 0, per) > MAX_BUFFER) {
+          throw tooBig();
+        }
+        const o = args[1];
+        if (o !== null && typeof o === 'object' && o.maxByteLength !== undefined
+          && Number(o.maxByteLength) > MAX_BUFFER) throw tooBig();
+        return Reflect.construct(target, args, newTarget === guarded ? target : newTarget);
+      }
+    });
+    Object.defineProperty(Original.prototype, 'constructor',
+      { value: guarded, writable: false, configurable: false });
+    Object.defineProperty(globalThis, name, { value: guarded, writable: false, configurable: false });
+  }
+  for (const method of ['resize', 'transfer', 'transferToFixedLength']) {
+    const original = ArrayBuffer.prototype[method];
+    if (typeof original !== 'function') continue;
+    Object.defineProperty(ArrayBuffer.prototype, method, {
+      value: function (n) {
+        if (n !== undefined && Number(n) > MAX_BUFFER) throw tooBig();
+        return original.apply(this, arguments);
+      }, writable: false, configurable: false
+    });
   }
 
   const handlers = [];

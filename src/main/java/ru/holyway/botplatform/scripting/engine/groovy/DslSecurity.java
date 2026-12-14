@@ -67,7 +67,7 @@ public final class DslSecurity {
   private static final Set<String> DENIED_NAMES = Set.of("execute", "check", "cancel",
       "setTrigger", "setStringScript", "getStringScript", "getPredicates", "apply", "accept",
       "test", "entity", "getTrigger", "trigger", "sender", "services", "withServices",
-      "hasServices", "checkChatAccess", "messageEntity", "getClass", "class", "metaClass",
+      "hasServices", "checkChatAccess", "checkOwnChatAdmin", "sentId", "messageEntity", "getClass", "class", "metaClass",
       "getMetaClass", "setMetaClass", "invokeMethod", "getProperty", "setProperty",
       "classLoader", "binding", "evaluate", "run", "getDelay", "predicates", "stringScript");
 
@@ -84,6 +84,10 @@ public final class DslSecurity {
       "containsKey", "plus", "minus", "div");
 
   public static final Set<String> ALLOWED_METHODS;
+  /** Methods declared by the DSL itself (not inherited from java.*). */
+  private static final Set<String> DSL_METHOD_NAMES;
+  private static final Set<String> PLAIN_VALUE = Set.of("toString", "hashCode", "value",
+      "getValue", "apply");
   public static final Set<String> ALLOWED_PROPERTIES;
 
   static {
@@ -116,6 +120,15 @@ public final class DslSecurity {
     }
     methods.removeAll(DENIED_NAMES);
     properties.removeAll(DENIED_NAMES);
+    Set<String> dslNames = new HashSet<>();
+    for (Class<?> type : DSL_CLASSES) {
+      for (Method m : type.getMethods()) {
+        if (!m.getDeclaringClass().getName().startsWith("java.")) {
+          dslNames.add(m.getName());
+        }
+      }
+    }
+    DSL_METHOD_NAMES = Set.copyOf(dslNames);
     ALLOWED_METHODS = Set.copyOf(methods);
     ALLOWED_PROPERTIES = Set.copyOf(properties);
   }
@@ -235,6 +248,7 @@ public final class DslSecurity {
       if (name == null || !ALLOWED_METHODS.contains(name)) {
         throw new DslViolation("Метод не разрешён: " + (name == null ? "<динамический>" : name));
       }
+      checkCompileTimeCost(call, name);
     } else if (expression instanceof StaticMethodCallExpression call) {
       if (!ALLOWED_METHODS.contains(call.getMethod())) {
         throw new DslViolation("Метод не разрешён: " + call.getMethod());
@@ -256,6 +270,66 @@ public final class DslSecurity {
     } else if (expression instanceof CastExpression cast) {
       if (!ALLOWED_CASTS.contains(cast.getType().getName())) {
         throw new DslViolation("Приведение типа не разрешено: " + cast.getType().getName());
+      }
+    }
+  }
+
+  /**
+   * v1 source runs once while compiling, so a JDK method on a literal is evaluated right there,
+   * outside every runtime limit. Methods whose cost depends on their arguments (regular
+   * expressions, repetition, formatting) are therefore allowed only on DSL objects, which
+   * evaluate lazily under the runtime guards. {@code String.format} stays available with a
+   * literal pattern and modest widths.
+   */
+  private static final Set<String> COSTLY = Set.of("multiply", "replaceAll", "replaceFirst",
+      "matches", "split", "format", "find", "findAll", "repeat", "padLeft", "padRight", "center",
+      "times", "power", "leftShift", "tokenize", "eachMatch", "count");
+  private static final java.util.regex.Pattern WIDE_FORMAT =
+      java.util.regex.Pattern.compile("%[^a-zA-Z%]*(\\d{4,}|\\*)");
+
+  private static void checkCompileTimeCost(MethodCallExpression call, String name) {
+    if (!COSTLY.contains(name) || call.isImplicitThis()
+        || dslRooted(call.getObjectExpression())) {
+      return;
+    }
+    if ("format".equals(name) && call.getObjectExpression()
+        instanceof org.codehaus.groovy.ast.expr.ClassExpression type
+        && "java.lang.String".equals(type.getType().getName())
+        && call.getArguments() instanceof org.codehaus.groovy.ast.expr.TupleExpression args
+        && !args.getExpressions().isEmpty()
+        && args.getExpression(0) instanceof org.codehaus.groovy.ast.expr.ConstantExpression c
+        && c.getValue() instanceof String pattern && pattern.length() <= 500
+        && !WIDE_FORMAT.matcher(pattern).find()) {
+      return;
+    }
+    throw new DslViolation("Метод " + name + " можно вызывать только у объектов скрипта "
+        + "(message.text, text(...), number(...)), а не у готовых строк и чисел");
+  }
+
+  /** Whether an expression is a DSL object: rooted in a binding variable or a DSL function. */
+  private static boolean dslRooted(Expression expression) {
+    Expression current = expression;
+    while (true) {
+      if (current instanceof MethodCallExpression call) {
+        if (call.isImplicitThis()) {
+          return true; // text(...), number(...), request()...
+        }
+        String name = call.getMethodAsString();
+        if (name == null || !DSL_METHOD_NAMES.contains(name) || PLAIN_VALUE.contains(name)) {
+          return false; // e.g. user.toString(): a plain String from here on
+        }
+        current = call.getObjectExpression();
+      } else if (current instanceof StaticMethodCallExpression call) {
+        // statically imported DSL functions: text(...), number(...), request()...
+        return call.getOwnerType().getName().startsWith("ru.holyway.botplatform.");
+      } else if (current instanceof PropertyExpression property) {
+        current = property.getObjectExpression();
+      } else if (current instanceof VariableExpression variable) {
+        String name = variable.getName();
+        // calls on the script object are DSL functions: text(...), number(...), request()...
+        return BINDING_VARIABLES.contains(name) || "this".equals(name);
+      } else {
+        return false; // literals, classes, operators, local variables
       }
     }
   }

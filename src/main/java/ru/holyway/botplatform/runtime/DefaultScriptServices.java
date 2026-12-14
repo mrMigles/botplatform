@@ -80,6 +80,17 @@ public class DefaultScriptServices implements ScriptServices {
   }
 
   @Override
+  public void checkOwnChatAdmin(String chatId, long ownerId, String source) {
+    if (ownerId == 0 || chatId.equals(String.valueOf(ownerId))
+        || AdminActions.frozen(chatId, source) || permissions.isChatAdmin(chatId, ownerId)) {
+      return;
+    }
+    throw new SecurityException("Удалять и менять чужие сообщения, закреплять и переименовывать "
+        + "чат могут только скрипты администраторов чата. Попросите администратора сохранить "
+        + "этот скрипт — он станет его автором.");
+  }
+
+  @Override
   public int maxActionsPerExecution() {
     return properties.scripts().maxActionsPerExecution();
   }

@@ -44,9 +44,12 @@ public class PermissionService {
     return !botAdmins.isEmpty();
   }
 
-  /** Private chats: the user owns the chat. Groups: Telegram administrators. */
+  /**
+   * Private chats: the user owns the chat. Groups: Telegram administrators only. Being a bot
+   * admin gives no rights inside chats (only bot-wide features such as /stats).
+   */
   public boolean isChatAdmin(String chatId, long userId) {
-    if (chatId.equals(String.valueOf(userId)) || isBotAdmin(userId)) {
+    if (chatId.equals(String.valueOf(userId))) {
       return true;
     }
     Set<Long> admins = chatAdmins.get(chatId, id -> {

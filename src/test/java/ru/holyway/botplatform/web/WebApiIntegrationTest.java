@@ -92,6 +92,29 @@ class WebApiIntegrationTest {
   }
 
   @Test
+  void loginFromAnotherSiteIsRefused() throws Exception {
+    String token = auth.issueToken(USER, "Вася", GROUP);
+    mvc.perform(post("/auth").param("t", token).header("Origin", "https://evil.example"))
+        .andExpect(status().isForbidden());
+    mvc.perform(post("/auth").param("t", token).header("Sec-Fetch-Site", "cross-site"))
+        .andExpect(status().isForbidden());
+    mvc.perform(post("/auth").param("t", token)).andExpect(status().isSeeOther());
+  }
+
+  @Test
+  void onlyCanonicalChatIdsAreAccepted() throws Exception {
+    Cookie cookie = login();
+    for (String id : new String[] {"-0100777", "+100777", "-100777 ", "0", "-0"}) {
+      mvc.perform(get("/api/chats/{id}/scripts", id).cookie(cookie))
+          .andExpect(status().isBadRequest());
+    }
+    mvc.perform(get("/api/chats/" + GROUP + "/scripts").cookie(cookie))
+        .andExpect(status().isOk());
+    assertTrue(WebAccess.canonicalChatId("-1001234567890"));
+    assertTrue(WebAccess.canonicalChatId("42"));
+  }
+
+  @Test
   void meListsGrantedChats() throws Exception {
     Cookie cookie = login();
     mvc.perform(get("/api/me").cookie(cookie)).andExpect(status().isOk())

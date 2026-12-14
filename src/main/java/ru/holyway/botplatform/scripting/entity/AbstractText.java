@@ -1,5 +1,7 @@
 package ru.holyway.botplatform.scripting.entity;
 
+import ru.holyway.botplatform.scripting.util.SafeRegex;
+
 import com.jayway.jsonpath.JsonPath;
 import org.apache.commons.lang3.StringUtils;
 import ru.holyway.botplatform.scripting.ScriptContext;
@@ -133,7 +135,7 @@ public abstract class AbstractText implements Function<ScriptContext, String> {
         return false;
       }
       ctx.setContextValue("regexp", text);
-      return value.matches(text);
+      return SafeRegex.matches(value, text);
     };
   }
 
@@ -149,7 +151,7 @@ public abstract class AbstractText implements Function<ScriptContext, String> {
       }
       scriptContext.setContextValue("regexp", regexp);
       Pattern pattern = Pattern.compile(regexp);
-      Matcher m = pattern.matcher(value);
+      Matcher m = SafeRegex.matcher(pattern, value);
       m.find();
       return m.group(group);
     });
@@ -166,7 +168,7 @@ public abstract class AbstractText implements Function<ScriptContext, String> {
         return null;
       }
       Pattern pattern = Pattern.compile(regex);
-      Matcher m = pattern.matcher(value);
+      Matcher m = SafeRegex.matcher(pattern, value);
       m.find();
       return m.group(group);
     });
@@ -178,7 +180,7 @@ public abstract class AbstractText implements Function<ScriptContext, String> {
       if (value == null) {
         return null;
       }
-      String[] splits = value.split(delimiter);
+      String[] splits = SafeRegex.split(value, delimiter);
       if (group < 0 || group >= splits.length) {
         return null;
       }
@@ -212,7 +214,7 @@ public abstract class AbstractText implements Function<ScriptContext, String> {
       if (value == null) {
         return null;
       }
-      return value.replaceAll(from, to);
+      return SafeRegex.replaceAll(value, from, to);
     });
   }
 
@@ -273,7 +275,7 @@ public abstract class AbstractText implements Function<ScriptContext, String> {
       if (value == null) {
         return null;
       }
-      return value.replaceAll(from.apply(scriptContext), to.apply(scriptContext));
+      return SafeRegex.replaceAll(value, from.apply(scriptContext), to.apply(scriptContext));
     });
   }
 
@@ -313,7 +315,7 @@ public abstract class AbstractText implements Function<ScriptContext, String> {
       if (value == null) {
         return null;
       }
-      return value.replaceAll(from, to.apply(scriptContext));
+      return SafeRegex.replaceAll(value, from, to.apply(scriptContext));
     });
   }
 
@@ -353,7 +355,7 @@ public abstract class AbstractText implements Function<ScriptContext, String> {
       if (value == null) {
         return null;
       }
-      return value.replaceAll(from.apply(scriptContext), to);
+      return SafeRegex.replaceAll(value, from.apply(scriptContext), to);
     });
   }
 
@@ -372,16 +374,16 @@ public abstract class AbstractText implements Function<ScriptContext, String> {
       return value.replace(from, to);
     }
     Pattern pattern = Pattern.compile(Pattern.quote(from), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-    Matcher matcher = pattern.matcher(value);
+    Matcher matcher = SafeRegex.matcher(pattern, value);
     return matcher.replaceAll(Matcher.quoteReplacement(to));
   }
 
   private static String replaceAllRegex(String value, String from, String to, boolean ignoreCase) {
     if (!ignoreCase) {
-      return value.replaceAll(from, to);
+      return SafeRegex.replaceAll(value, from, to);
     }
     Pattern pattern = Pattern.compile(from, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
-    Matcher matcher = pattern.matcher(value);
+    Matcher matcher = SafeRegex.matcher(pattern, value);
     return matcher.replaceAll(to);
   }
 }
