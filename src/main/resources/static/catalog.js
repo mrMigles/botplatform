@@ -71,6 +71,7 @@ export async function browseCatalog({ state, esc, modal, api, toast, handleError
     const ticket = ++generation;
     const item = await api('GET', '/catalog/' + encodeURIComponent(id));
     if (ticket !== generation) return;
+    root.closest('.modal-body').scrollTop = 0;
     tools.hidden = true;
     const canEdit = !item.personal && state.me.botAdmin;
     content.innerHTML = `${back}<h3>${esc(item.title)}</h3><p>${esc(item.description)}</p>
@@ -87,6 +88,7 @@ export async function browseCatalog({ state, esc, modal, api, toast, handleError
     };
     const edit = content.querySelector('[data-edit]');
     if (edit) edit.onclick = () => {
+      root.closest('.modal-body').scrollTop = 0;
       content.innerHTML = `${back}<form class="catalog-form">${fields(esc, item.title, item.description)}
         <label>Код<textarea class="input" name="source" required rows="14" spellcheck="false">${esc(item.source)}</textarea></label>
         <button class="btn btn-primary">Сохранить в общем каталоге</button></form>`;

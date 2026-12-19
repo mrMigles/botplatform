@@ -743,8 +743,10 @@ $('scriptList').addEventListener('click', e => {
 });
 $('newScript').addEventListener('click', () => newScript());
 $('openExamples').addEventListener('click', () => showExamples().catch(handleError));
-const catalogUi = { api, esc, modal, toast, state, handleError, confirmDialog };
+const catalogUi = { api, esc, modal, toast, state, handleError };
 async function openCatalog() {
+  await editorReady;
+  if (!state.me || $('catalog')) return;
   const choice = await browseCatalog(catalogUi);
   if (!choice) return;
   if (choice.chat !== state.chatId) {
@@ -845,4 +847,4 @@ if (window.visualViewport) {
 }
 
 renderAccessory();
-boot();
+const editorReady = boot();
