@@ -255,9 +255,9 @@ compiling**.
   ignores `bp:` presses on messages that scripts sent.
 - A script card starts with `📜 #<id>` (`ScriptViews.cardId`). Replying to a card with code edits the
   script, replying `-` removes it. A card forwarded from the bot offers a one-tap install; the
-  "📤 Поделиться" button opens Telegram's chat picker via switch_inline_query. Keep the header
-  stable. Share tokens reference the exact script revisions for up to 30 days. /share also
-  accepts replies to old AI reports in the source chat.
+  "📤 Поделиться" button opens a Telegram share draft with /js and the source or the original
+  Groovy DSL. Keep the header stable. Only use a revision token for groups, disabled scripts
+  or oversized drafts. /share also accepts replies to old AI reports in the source chat.
 - For explicit user deletions call ScriptViews.archive to retain the title and a 30-day snapshot.
   ScriptRuntime.delete is for rollback and internal replacements. Restores use a fresh id and
   strict compilation. Another person's code is restored disabled.

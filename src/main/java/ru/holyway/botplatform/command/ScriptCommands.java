@@ -76,7 +76,7 @@ public class ScriptCommands implements CallbackHandler {
       var ctx = new CommandContext(entity, "", "");
       var marker = java.util.regex.Pattern.compile("📦 /share ([0-9a-f]{32})$").matcher(text);
       if (marker.find()) offerShare(ctx, marker.group(1));
-      else ctx.reply("Это старый отчёт ИИ. В исходном чате ответьте на него командой /share "
+      else ctx.reply("В исходном чате нажмите «Поделиться» под отчётом ИИ или ответьте на него /share "
           + "и выберите этот чат.");
       return true;
     }
@@ -314,11 +314,9 @@ public class ScriptCommands implements CallbackHandler {
             + "Также можно открыть /list и нажать «Поделиться».");
         return;
       }
-      String token = runtime.share(scripts);
       ctx.reply("📦 <b>" + Html.escape(ScriptViews.shareTitle(scripts)) + "</b> · скриптов "
-          + scripts.size() + "\nВыберите чат с ботом и нажмите на результат поиска. "
-          + "Или отправьте туда команду\n" + Html.code("/share " + token),
-          Keyboard.create().share(token).build());
+          + scripts.size() + "\nВыберите чат с ботом, проверьте и отправьте готовое сообщение.",
+          Keyboard.create().share(views.shareUrl(scripts)).build());
     });
   }
 
@@ -330,7 +328,7 @@ public class ScriptCommands implements CallbackHandler {
     }
     if (scripts.stream().anyMatch(s -> ctx.chatId().equals(s.record().chatId()))) {
       ctx.reply("Этот скрипт уже в этом чате. Нажмите «Поделиться» и выберите другой чат с ботом.",
-          Keyboard.create().share(token).build());
+          Keyboard.create().share(views.shareUrl(scripts)).build());
       return;
     }
     String key = token + ":" + ctx.chatId();
@@ -381,7 +379,7 @@ public class ScriptCommands implements CallbackHandler {
           + Html.escape(ScriptViews.shareTitle(installed)) + "\nСкриптов " + installed.size()
           + " · автор " + Html.code(query.getFrom().getId().toString())
           + "\nУправление и настройка секретов — /list и /put",
-          buttons.share(runtime.share(installed)).build());
+          buttons.share(views.shareUrl(installed)).build());
     } catch (ScriptCompileException | ScriptRuntime.LimitExceededException e) {
       Telegram.answer(sender, query.getId(), Html.truncate(e.getMessage(), 190), true);
     }

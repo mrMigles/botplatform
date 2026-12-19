@@ -15,6 +15,7 @@ import ru.holyway.botplatform.telegram.TelegramMessageEntity;
 import org.mockito.ArgumentCaptor;
 import org.telegram.telegrambots.meta.api.methods.AnswerInlineQuery;
 import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.inlinequery.InlineQuery;
 import org.telegram.telegrambots.meta.api.objects.inlinequery.result.InlineQueryResultArticle;
 import org.telegram.telegrambots.meta.api.objects.inlinequery.inputmessagecontent.InputTextMessageContent;
@@ -482,16 +483,54 @@ class ScriptCommandsTest {
     assertEquals(2, first.chats());
   }
 
-  private static String shareQuery(SendMessage message) {
-    var keyboard = (org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup)
-        message.getReplyMarkup();
-    return keyboard.getKeyboard().stream().flatMap(List::stream)
-        .map(b -> b.getSwitchInlineQuery()).filter(java.util.Objects::nonNull)
-        .findFirst().orElseThrow();
+  private static String draft(InlineKeyboardMarkup keyboard) {
+    var button = keyboard.getKeyboard().stream().flatMap(List::stream)
+        .filter(b -> b.getText().contains("Поделиться")).findFirst().orElseThrow();
+    assertNull(button.getSwitchInlineQuery());
+    String prefix = "https://t.me/share/url?url=";
+    assertTrue(button.getUrl().startsWith(prefix));
+    assertTrue(button.getUrl().length() <= 2048);
+    String encoded = button.getUrl().substring(prefix.length());
+    assertFalse(encoded.contains("+") || encoded.contains("&") || encoded.contains("#"));
+    return java.net.URLDecoder.decode(encoded, java.nio.charset.StandardCharsets.UTF_8);
+  }
+
+  private String lastDraft() {
+    return draft((InlineKeyboardMarkup) h.lastSent().getReplyMarkup());
   }
 
   @Test
-  void aiReportProvidesTheSameRevisionForSharingAndForwarding() throws Exception {
+  void shareDraftRoundTripsCodeWithoutInlineModeOrToken() throws Exception {
+    String source = "on.command('hello', m => {\n  m.reply('Привет + & # ? 100% @bot 👋')\n})";
+    h.say(OWNER, "/js " + source);
+    String command = lastDraft();
+    assertEquals("/js " + source, command);
+    String dest = "-1004321";
+    var sent = RuntimeTestSupport.message(Long.parseLong(dest), "supergroup", command, STRANGER, 2);
+    assertTrue(h.router.handleMessage(new TelegramMessageEntity(sent, null, h.sender)));
+    var installed = h.runtime.findBySource(dest, source).orElseThrow();
+    assertEquals(STRANGER, installed.record().ownerId());
+    assertEquals(source, installed.record().source());
+    h.reply(OWNER, h.views.card(only(), null), "/share");
+    assertEquals(command, lastDraft());
+    assertFalse(h.lastSent().getText().contains("/share "));
+    h.say(OWNER, NOTHING);
+    assertEquals(NOTHING, lastDraft());
+  }
+
+  @Test
+  void oversizedAndDisabledScriptsDoNotGetTruncatedOrEnabled() throws Exception {
+    String source = "on.text('long', m => m.reply('ok')) //" + "я".repeat(900);
+    h.say(OWNER, "/js " + source);
+    String fallback = lastDraft();
+    assertTrue(fallback.startsWith("/share "));
+    assertEquals(source, h.runtime.shared(fallback.substring(7)).getFirst().record().source());
+    var off = h.runtime.setEnabled(h.create(NOTHING, OWNER, null).record().id(), false).orElseThrow();
+    assertTrue(draft(h.views.cardKeyboard(off, false).build()).startsWith("/share "));
+  }
+
+  @Test
+  void aiReportSharesThePlainCommandWithoutPostingCodeInSourceChat() throws Exception {
     var agent = new ru.holyway.botplatform.ai.AiAgentService(new ru.holyway.botplatform.ai.LlmClient() {
       public String describe() { return "fake"; }
       public String complete(String system, List<Turn> turns) {
@@ -510,11 +549,9 @@ class ScriptCommandsTest {
       verify(h.sender, org.mockito.Mockito.timeout(15000).atLeast(2)).execute(
           any(org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText.class));
       var report = h.lastEdit();
-      String share = report.getReplyMarkup().getKeyboard().stream().flatMap(List::stream)
-          .map(b -> b.getSwitchInlineQuery()).filter(java.util.Objects::nonNull)
-          .findFirst().orElseThrow();
-      assertTrue(report.getText().contains("/" + share));
-      assertEquals(only(), h.runtime.shared(share.substring(6)).getFirst());
+      assertEquals("/js " + only().record().source(), draft(report.getReplyMarkup()));
+      assertFalse(report.getText().contains("/share "));
+      assertFalse(report.getText().contains("on.command"));
       assertEquals(1, h.sent().size());
       String undo = callbackData(report.getReplyMarkup()).stream()
           .filter(d -> d.startsWith("bp:ai:undo:")).findFirst().orElseThrow();
@@ -534,11 +571,12 @@ class ScriptCommandsTest {
     var second = h.create(CommandHarness.groovy("rain"), OWNER, feature);
     h.runtime.setEnabled(second.record().id(), false);
     h.reply(OWNER, "🧠 Фича «Погода» установлена ✅", "/share");
-    String query = shareQuery(h.lastSent());
+    String query = lastDraft();
+    assertTrue(query.startsWith("/share "));
     assertFalse(h.lastSent().getText().contains("script()"));
     var inline = new InlineCatalog(null, h.sender, h.runtime, h.views, "TestBot");
     InlineQuery q = new InlineQuery();
-    q.setQuery(query);
+    q.setQuery(query.substring(1));
     q.setId("picker");
     Update update = new Update();
     update.setInlineQuery(q);
@@ -547,7 +585,7 @@ class ScriptCommandsTest {
     verify(h.sender).execute(answer.capture());
     var article = (InlineQueryResultArticle) answer.getValue().getResults().getFirst();
     String command = ((InputTextMessageContent) article.getInputMessageContent()).getMessageText();
-    assertTrue(command.startsWith("/share@TestBot "));
+    assertEquals(query, command);
     String dest = "-1004321";
     var selected = RuntimeTestSupport.message(Long.parseLong(dest), "supergroup", command, OWNER, 2);
     h.router.handleMessage(new TelegramMessageEntity(selected, null, h.sender));
@@ -600,7 +638,7 @@ class ScriptCommandsTest {
     try {
       h.say(OWNER, "/js on.command('quiz', m => m.reply('ok'))");
       String id = only().record().id();
-      assertTrue(shareQuery(h.lastSent()).startsWith("share "));
+      assertEquals("/js " + only().record().source(), lastDraft());
       sent.record(CHAT, 41, id);
       var bot = RuntimeTestSupport.message("quiz", 1, 41);
       bot.getFrom().setIsBot(true);

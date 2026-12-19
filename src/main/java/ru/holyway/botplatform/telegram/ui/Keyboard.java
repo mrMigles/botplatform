@@ -25,11 +25,15 @@ public final class Keyboard {
     return this;
   }
 
-  /** Telegram opens its native chat picker and pre-fills an inline query. */
-  public Keyboard share(String token) {
-    row.add(InlineKeyboardButton.builder().text("📤 Поделиться")
-        .switchInlineQuery("share " + token).build());
-    return this;
+  /** Desktop rejects an empty url and puts it first in the draft. Encode the whole
+   * command there so the script starts with /js and never invokes inline mode. */
+  public static String draftUrl(String command) {
+    return "https://t.me/share/url?url=" + java.net.URLEncoder.encode(command, StandardCharsets.UTF_8)
+        .replace("+", "%20");
+  }
+
+  public Keyboard share(String url) {
+    return url("📤 Поделиться", url);
   }
 
   public Keyboard url(String text, String url) {
