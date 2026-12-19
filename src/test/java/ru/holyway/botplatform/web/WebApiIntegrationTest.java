@@ -69,6 +69,60 @@ class WebApiIntegrationTest {
   }
 
   @Test
+  void catalogPublicationPrivacyAndEditableCopies() throws Exception {
+    Cookie cookie = login();
+    String source = "on.command('hello', m => m.reply('hello'))";
+    String id = runtime.create(GROUP, "js", source, USER, null, "Каталог", "chat").record().id();
+    String personal = """
+        {"scriptId":"%s","personal":true,"description":"Проверка личной копии"}
+        """.formatted(id);
+    String shared = personal.replace("true", "false");
+    mvc.perform(post("/api/catalog").cookie(cookie).header("X-BP-CSRF", "1")
+        .contentType(MediaType.APPLICATION_JSON).content(personal)).andExpect(status().isForbidden());
+    when(permissions.isChatAdmin(GROUP, USER)).thenReturn(true);
+    mvc.perform(post("/api/catalog").cookie(cookie).header("X-BP-CSRF", "1")
+        .contentType(MediaType.APPLICATION_JSON).content(shared)).andExpect(status().isForbidden());
+    var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+    String saved = mapper.readTree(mvc.perform(post("/api/catalog").cookie(cookie)
+        .header("X-BP-CSRF", "1").contentType(MediaType.APPLICATION_JSON).content(personal))
+        .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray()).get("id").asText();
+    Cookie other = new Cookie(WebAuthService.COOKIE,
+        auth.createSession(77, "Друг", java.util.Set.of(GROUP)));
+    when(permissions.isBotAdmin(77)).thenReturn(true);
+    mvc.perform(get("/api/catalog/" + saved).cookie(other)).andExpect(status().isNotFound());
+    mvc.perform(get("/api/catalog").param("q", "личной копии").cookie(other))
+        .andExpect(content().json("[]"));
+    mvc.perform(delete("/api/catalog/" + saved).cookie(other).header("X-BP-CSRF", "1"))
+        .andExpect(status().isNotFound());
+    mvc.perform(post("/api/catalog").cookie(other).header("X-BP-CSRF", "1")
+        .contentType(MediaType.APPLICATION_JSON).content(shared)).andExpect(status().isForbidden());
+    when(permissions.isBotAdmin(USER)).thenReturn(true);
+    String path = "/api/catalog/" + mapper.readTree(mvc.perform(post("/api/catalog").cookie(cookie)
+        .header("X-BP-CSRF", "1").contentType(MediaType.APPLICATION_JSON).content(shared))
+        .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray()).get("id").asText();
+    String template = """
+        {"title":"Версия","description":"Обновлено","source":"%s"}
+        """.formatted(source);
+    mvc.perform(put(path).cookie(cookie).header("X-BP-CSRF", "1")
+        .contentType(MediaType.APPLICATION_JSON).content(template)).andExpect(status().isOk());
+    when(permissions.isBotAdmin(USER)).thenReturn(false);
+    mvc.perform(put(path).cookie(cookie).header("X-BP-CSRF", "1")
+        .contentType(MediaType.APPLICATION_JSON).content(template)).andExpect(status().isForbidden());
+    mvc.perform(delete(path).cookie(cookie).header("X-BP-CSRF", "1")).andExpect(status().isForbidden());
+    String copy = """
+        {"catalogId":"%s","source":"on.command('copy', m => m.reply('copy'))"}
+        """.formatted(path.substring(path.lastIndexOf('/') + 1));
+    mvc.perform(post("/api/chats/" + GROUP + "/scripts").cookie(cookie).header("X-BP-CSRF", "1")
+        .contentType(MediaType.APPLICATION_JSON).content(copy)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.ownerId").value(USER)).andExpect(jsonPath("$.source", containsString("copy")))
+        .andExpect(jsonPath("$.origin", startsWith("catalog:")));
+    mvc.perform(get(path).cookie(cookie)).andExpect(jsonPath("$.source").value(source));
+    mvc.perform(delete(path).cookie(other).header("X-BP-CSRF", "1")).andExpect(status().isNoContent());
+    mvc.perform(delete("/api/catalog/" + saved).cookie(cookie).header("X-BP-CSRF", "1"))
+        .andExpect(status().isNoContent());
+  }
+
+  @Test
   void apiRequiresSession() throws Exception {
     mvc.perform(get("/api/me")).andExpect(status().isUnauthorized());
     mvc.perform(get("/api/me").cookie(new Cookie(WebAuthService.COOKIE, "forged")))

@@ -1,4 +1,5 @@
 import { CodeEditor, highlight } from './editor.js';
+import { browseCatalog, publishTemplate } from './catalog.js';
 import { showStats } from './stats.js';
 
 const $ = id => document.getElementById(id);
@@ -139,7 +140,7 @@ function updateStatus() {
   if (state.dirty && s?.id) key = 'new';
   const [cls, text] = STATUS[key] || STATUS.active;
   $('statusDot').className = 'dot ' + cls;
-  $('statusText').textContent = state.dirty && s?.id ? 'не сохранён' : text;
+  $('statusText').textContent = state.dirty && s?.id ? 'не сохранён' : s?.catalogId ? 'копия' : text;
 }
 
 function scheduleValidation() {
@@ -276,7 +277,7 @@ async function newScript(example) {
   if (!(await guardDirty())) return;
   const engine = example?.engine || 'js';
   loadIntoEditor({
-    id: null, engine, name: example?.title || '', feature: '',
+    id: null, engine, catalogId: example?.catalogId, name: example?.title || '', feature: '',
     source: example?.source || TEMPLATES[engine], status: 'new',
   });
   setHash();
@@ -287,7 +288,7 @@ async function newScript(example) {
 async function save() {
   const s = state.current;
   if (!s || !state.chatId) return false;
-  const body = { engine: s.engine, source: editor.value, name: $('scriptName').value, feature: $('scriptFeature').value };
+  const body = { catalogId: s.catalogId, engine: s.engine, source: editor.value, name: $('scriptName').value, feature: $('scriptFeature').value };
   try {
     const saved = s.id
       ? await api('PUT', `/scripts/${encodeURIComponent(s.id)}`, body)
@@ -742,7 +743,27 @@ $('scriptList').addEventListener('click', e => {
 });
 $('newScript').addEventListener('click', () => newScript());
 $('openExamples').addEventListener('click', () => showExamples().catch(handleError));
-$('examplesTop').addEventListener('click', () => showExamples().catch(handleError));
+const catalogUi = { api, esc, modal, toast, state, handleError, confirmDialog };
+async function openCatalog() {
+  const choice = await browseCatalog(catalogUi);
+  if (!choice) return;
+  if (choice.chat !== state.chatId) {
+    $('chatSelect').value = choice.chat;
+    await switchChat(choice.chat);
+    if (choice.chat !== state.chatId) return;
+  }
+  await newScript({ ...choice.item, catalogId: choice.item.id });
+  if (state.current?.catalogId === choice.item.id) {
+    toast('Копия открыта в редакторе. Проверьте код и нажмите «Сохранить» для установки.');
+  }
+}
+for (const id of ['openCatalog', 'catalogTop']) {
+  $(id).addEventListener('click', () => openCatalog().catch(handleError));
+}
+function publish(personal) {
+  if (state.dirty) return toast('Сначала сохраните изменения в чате');
+  publishTemplate(catalogUi, personal).catch(handleError);
+}
 $('statsTop').addEventListener('click', () => showStats({ api, esc, handleError: e => { if (e instanceof AuthError) handleError(e); } }));
 $('saveBtn').addEventListener('click', () => save());
 $('runBtn').addEventListener('click', () => runCurrent());
@@ -764,6 +785,9 @@ $('moreBtn').addEventListener('click', e => showMenu(e.currentTarget, [
   ['🧪 Запустить тест', () => runCurrent()],
   ...(state.me?.aiEnabled ? [['🧠 Изменить с ИИ…', () => aiDialog('edit')], ['🛠 Исправить с ИИ', () => aiFix(state.lastProblem)]] : []),
   ['📄 Дублировать', () => newScript({ ...state.current, title: (state.current.name || 'Скрипт') + ' (копия)', engine: state.current.engine, source: editor.value })],
+  ...(state.me.chats.find(c => c.id === state.chatId)?.admin
+    ? [['★ Сохранить в личные', () => publish(true)]] : []),
+  ...(state.me.botAdmin ? [['📚 Опубликовать в каталоге', () => publish(false)]] : []),
   ['⬇️ Скачать файл', download],
   ['🗑 Удалить', () => deleteCurrent().catch(handleError), !state.current?.id],
 ]));

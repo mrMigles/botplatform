@@ -144,18 +144,6 @@ public class ScriptViews {
     return text.toString();
   }
 
-  /** Longest share message Telegram accepts (4096) with some room. */
-  static final int MAX_SHARE = 4000;
-
-  /**
-   * The text that installs the script wherever it is sent or forwarded: "/js code" for v2,
-   * the bare "script()..." source for v1. Null when the code does not fit into a message.
-   */
-  public static String shareText(ScriptRecord r) {
-    String text = ScriptRecord.ENGINE_JS.equals(r.engine()) ? "/js " + r.source() : r.source();
-    return text.length() > MAX_SHARE ? null : text;
-  }
-
   /** Marks a card whose code was cut: the full source is then taken from the script itself. */
   static final String CUT_NOTE = "Код обрезан — полный текст кнопкой «📄 Файлом».";
 
@@ -193,6 +181,7 @@ public class ScriptViews {
   }
 
   static String originText(String origin) {
+    if (origin != null && origin.startsWith("catalog:")) return "каталог";
     if (origin == null) {
       return "чат";
     }

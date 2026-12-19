@@ -12,6 +12,17 @@ import ru.holyway.botplatform.scripting.engine.js.JsScriptEngine;
 import ru.holyway.botplatform.scripting.engine.ScriptEvent;
 import ru.holyway.botplatform.telegram.TelegramMessageEntity;
 
+import org.mockito.ArgumentCaptor;
+import org.telegram.telegrambots.meta.api.methods.AnswerInlineQuery;
+import org.telegram.telegrambots.meta.api.objects.Update;
+import org.telegram.telegrambots.meta.api.objects.inlinequery.InlineQuery;
+import org.telegram.telegrambots.meta.api.objects.inlinequery.result.InlineQueryResultArticle;
+import org.telegram.telegrambots.meta.api.objects.inlinequery.inputmessagecontent.InputTextMessageContent;
+import ru.holyway.botplatform.scripting.ExamplesCatalog;
+import ru.holyway.botplatform.scripting.ScriptCatalog;
+import ru.holyway.botplatform.storage.memory.MemoryCatalogStore;
+import ru.holyway.botplatform.telegram.InlineCatalog;
+
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -415,15 +426,68 @@ class ScriptCommandsTest {
   }
 
   @Test
-  void shareButtonPostsAnInstallableMessage() throws Exception {
+  void inlineResultsArePersonalAndResolveTheFullSelectedRevision() throws Exception {
+    var store = new MemoryCatalogStore();
+    var catalog = new ScriptCatalog(store, h.runtime, new ExamplesCatalog());
+    var inline = new InlineCatalog(catalog, h.sender, h.runtime, h.views, "TestBot");
+    h.router.register(inline);
+    String source = "on.text('a', m => m.reply('b')) //" + "a".repeat(5000);
+    var entry = catalog.save(null, OWNER, true, "Пример", "Секретный ёж", "js", source);
+    assertTrue(catalog.search(STRANGER, "секретный").isEmpty());
+    InlineQuery q = new InlineQuery();
+    q.setFrom(RuntimeTestSupport.message("a", OWNER, 1).getFrom());
+    q.setId("test");
+    q.setQuery("ЕЖ секретный");
+    Update update = new Update();
+    update.setInlineQuery(q);
+    inline.accept(update);
+    var captor = ArgumentCaptor.forClass(AnswerInlineQuery.class);
+    verify(h.sender).execute(captor.capture());
+    var answer = captor.getValue();
+    assertTrue(answer.getIsPersonal());
+    assertEquals(0, answer.getCacheTime());
+    assertEquals(1, answer.getResults().size());
+    var article = (InlineQueryResultArticle) answer.getResults().getFirst();
+    String command = ((InputTextMessageContent) article.getInputMessageContent()).getMessageText();
+    assertFalse(command.contains("on.text"));
+    assertTrue(h.say(STRANGER, command));
+    assertTrue(h.runtime.list(CHAT).isEmpty());
+    assertTrue(h.say(OWNER, command));
+    assertEquals(source, only().record().source());
+    assertEquals(entry.originFor(OWNER), only().record().origin());
+    catalog.delete(entry);
+    h.runtime.clear(CHAT);
+    h.say(OWNER, command);
+    assertTrue(h.runtime.list(CHAT).isEmpty());
+  }
+
+  @Test
+  void catalogCountsDistinctOtherChatsAndDoesNotReseedDeletedEntries() throws Exception {
+    var store = new MemoryCatalogStore();
+    var catalog = new ScriptCatalog(store, h.runtime, new ExamplesCatalog());
+    var example = catalog.find(OWNER, "js-hello").orElseThrow();
+    catalog.delete(example);
+    assertTrue(new ScriptCatalog(store, h.runtime, new ExamplesCatalog())
+        .find(OWNER, example.id()).isEmpty());
+    var entry = catalog.save(null, OWNER, false, "Я", "Тест", "js", example.source());
+    h.runtime.create(CHAT, "js", example.source(), OWNER, null, null, entry.originFor(OWNER));
+    assertEquals(0, catalog.search(OWNER, "Тест").stream()
+        .filter(e -> e.id().equals(entry.id())).findFirst().orElseThrow().chats());
+    for (String chat : List.of("-991", "-991", "-992")) {
+      h.runtime.create(chat, "js", example.source() + " //" + h.runtime.all().size(),
+          STRANGER, null, null, entry.originFor(STRANGER));
+    }
+    var first = catalog.search(OWNER, "").getFirst();
+    assertEquals(entry.id(), first.id());
+    assertEquals(2, first.chats());
+  }
+
+  @Test
+  void shareButtonOnlyExplainsForwarding() throws Exception {
     LoadedScript js = h.runtime.create(CHAT, "js", "on.text('a', m => m.reply('b'))", OWNER, null,
         null, "chat");
     h.press(STRANGER, 700, "bp:S:" + js.record().id());
-    assertTrue(h.lastSent().getText().contains("/js on.text(&#39;a&#39;")
-        || h.lastSent().getText().contains("/js on.text('a'"), h.lastSent().getText());
-    // forwarding that message elsewhere is just "/js code": it creates the script
-    assertEquals("/js on.text('a', m => m.reply('b'))", ScriptViews.shareText(js.record()));
-    LoadedScript groovy = h.create(CommandHarness.groovy("g"), OWNER, null);
-    assertTrue(ScriptViews.shareText(groovy.record()).startsWith("script()"));
+    assertTrue(h.sent().isEmpty());
+    assertTrue(h.answerTexts().stream().anyMatch(t -> t.contains("Перешлите")));
   }
 }

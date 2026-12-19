@@ -8,40 +8,78 @@ import org.telegram.telegrambots.meta.api.objects.inlinequery.inputmessageconten
 import org.telegram.telegrambots.meta.api.objects.inlinequery.result.InlineQueryResult;
 import org.telegram.telegrambots.meta.api.objects.inlinequery.result.InlineQueryResultArticle;
 import org.telegram.telegrambots.meta.bots.AbsSender;
-import ru.holyway.botplatform.scripting.ExamplesCatalog;
+import ru.holyway.botplatform.command.ChatCommand;
+import ru.holyway.botplatform.command.CommandContext;
+import ru.holyway.botplatform.command.ScriptViews;
+import ru.holyway.botplatform.runtime.ScriptRuntime;
+import ru.holyway.botplatform.scripting.ScriptCatalog;
 
 import java.util.List;
 import java.util.function.Consumer;
 
 /** "@bot текст" in any chat: pick a ready-made script and send it to install. */
-public class InlineCatalog implements Consumer<Update> {
+public class InlineCatalog implements Consumer<Update>, ChatCommand {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(InlineCatalog.class);
 
-  private final ExamplesCatalog examples;
+  private final ScriptCatalog catalog;
   private final AbsSender sender;
+  private final ScriptRuntime runtime;
+  private final ScriptViews views;
+  private final String username;
 
-  public InlineCatalog(ExamplesCatalog examples, AbsSender sender) {
-    this.examples = examples;
+  public InlineCatalog(ScriptCatalog catalog, AbsSender sender, ScriptRuntime runtime,
+                       ScriptViews views, String username) {
+    this.catalog = catalog;
     this.sender = sender;
+    this.runtime = runtime;
+    this.views = views;
+    this.username = username;
+  }
+
+  public List<String> names() {
+    return List.of("bp_install");
+  }
+
+  public String description() {
+    return null;
+  }
+
+  /** Resolve the exact selected revision as the sender, even for code too large for Telegram. */
+  public void handle(CommandContext ctx) throws Exception {
+    String[] args = ctx.args().split("\\s+", 3);
+    var entry = args.length < 2 ? null : catalog.find(ctx.userId(), args[0])
+        .filter(e -> e.revision().equals(args[1])).orElse(null);
+    if (entry == null) {
+      ctx.reply("Скрипт изменён или недоступен. Выберите его в каталоге ещё раз.");
+      return;
+    }
+    var installed = runtime.create(ctx.chatId(), entry.engine(), entry.source(), ctx.userId(),
+        null, entry.title(), entry.originFor(ctx.userId()));
+    ctx.reply(views.card(installed, null), ScriptViews.cardKeyboard(installed, false).build());
   }
 
   @Override
   public void accept(Update update) {
-    String query = update.getInlineQuery().getQuery();
-    List<InlineQueryResult> results = examples.search(query).stream().limit(50)
+    var request = update.getInlineQuery();
+    var matches = catalog.search(request.getFrom().getId(), request.getQuery());
+    String offset = request.getOffset();
+    int start = offset != null && offset.matches("[0-9]{1,8}") ? Integer.parseInt(offset) : 0;
+    List<InlineQueryResult> results = matches.stream().skip(start).limit(50)
         .map(e -> (InlineQueryResult) InlineQueryResultArticle.builder()
-            .id(e.id())
-            .title(e.title() + ("js".equals(e.engine()) ? " · JS" : " · v1"))
+            .id(e.revision())
+            .title((e.personal() ? "★ " : "") + e.title()
+                + ("js".equals(e.engine()) ? " · JS" : " · v1"))
             .description(e.description())
             .inputMessageContent(InputTextMessageContent.builder()
-                .messageText(e.chatText().length() > 4000 ? e.chatText().substring(0, 4000)
-                    : e.chatText()).build())
+                .messageText("/bp_install@" + username + " " + e.id() + " " + e.revision()
+                    + "\n" + e.title()).build())
             .build())
         .toList();
     try {
       sender.execute(AnswerInlineQuery.builder().inlineQueryId(update.getInlineQuery().getId())
-          .results(results).cacheTime(300).build());
+          .results(results).isPersonal(true).cacheTime(0)
+          .nextOffset(start + 50 < matches.size() ? String.valueOf(start + 50) : "").build());
     } catch (Exception e) {
       LOGGER.warn("Inline answer failed: {}", e.getMessage());
     }

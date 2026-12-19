@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import ru.holyway.botplatform.storage.AiRequestStore;
+import ru.holyway.botplatform.storage.CatalogStore;
 import ru.holyway.botplatform.storage.ChatInfoStore;
 import ru.holyway.botplatform.storage.ChatKvStore;
 import ru.holyway.botplatform.storage.EncryptingSecretStore;
@@ -31,6 +32,11 @@ public class StorageConfiguration {
 
   private boolean memory() {
     return properties.isMemoryStorage();
+  }
+
+  @Bean
+  public CatalogStore catalogStore() {
+    return memory() ? new MemoryCatalogStore() : new MongoCatalogStore(mongo.getObject());
   }
 
   @Bean

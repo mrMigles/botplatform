@@ -121,30 +121,14 @@ public class ScriptListUi implements ChatCommand, CallbackHandler {
     }
   }
 
-  /**
-   * Posts the script as a ready-to-install message: forwarding or copying it into any chat with
-   * the bot adds the script there. Long code: forward the card itself instead.
-   */
-  private void share(AbsSender sender, CallbackQuery query, String chatId, LoadedScript script) {
-    String text = ScriptViews.shareText(script.record());
-    if (text == null) {
-      Telegram.answer(sender, query.getId(), "Код длинный — просто перешлите карточку скрипта в "
-          + "нужный чат, бот предложит его установить", true);
-      return;
-    }
-    String language = ScriptRecord.ENGINE_JS.equals(script.record().engine()) ? "javascript"
-        : "groovy";
-    Telegram.send(sender, chatId, Html.pre(text, language), null, null);
-    Telegram.answer(sender, query.getId(), "Перешлите сообщение с кодом в чат, где нужен скрипт "
-        + "(бот должен там быть) — он установится сам. Или скопируйте и отправьте.", true);
-  }
-
   private void handleScript(String action, LoadedScript script, AbsSender sender,
                             CallbackQuery query, String chatId, Integer messageId, long userId,
                             boolean privateChat) {
     switch (action) {
       case "s" -> showCard(sender, chatId, messageId, script);
-      case "S" -> share(sender, query, chatId, script);
+      case "S" -> Telegram.answer(sender, query.getId(),
+          "Перешлите эту карточку в другой чат с ботом, сохранив имя отправителя. "
+              + "Бот предложит установить скрипт.", true);
       case "c" -> {
         String extension = ScriptRecord.ENGINE_JS.equals(script.record().engine()) ? "js" : "groovy";
         Telegram.sendDocument(sender, chatId, "script-" + script.record().id() + "." + extension,

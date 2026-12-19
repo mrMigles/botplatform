@@ -8,7 +8,7 @@ import java.io.InputStream;
 import java.util.List;
 import java.util.Locale;
 
-/** Ready-made scripts shown in the web editor and in the inline query (@bot …) catalog. */
+/** Editor examples, also used to bootstrap the persistent catalog once. */
 public class ExamplesCatalog {
 
   public record Example(String id, String title, String description, String engine,

@@ -125,7 +125,7 @@ public class ScriptCommands implements CallbackHandler {
           .filter(s -> s.startsWith(shown)).orElse(null);
       if (full == null) {
         ctx.reply("Код в карточке обрезан, а сам скрипт уже изменили или удалили. Попросите "
-            + "автора прислать свежую карточку или «📤 Поделиться».");
+            + "автора прислать свежую карточку.");
         return;
       }
       code = full;
