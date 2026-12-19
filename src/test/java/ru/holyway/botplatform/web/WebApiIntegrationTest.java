@@ -27,7 +27,8 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = {
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+    "server.address=127.0.0.1",
     "bot.storage=memory",
     "bot.web.public-url=http://localhost",
     "bot.telegram.username=",
@@ -120,6 +121,61 @@ class WebApiIntegrationTest {
     mvc.perform(delete(path).cookie(other).header("X-BP-CSRF", "1")).andExpect(status().isNoContent());
     mvc.perform(delete("/api/catalog/" + saved).cookie(cookie).header("X-BP-CSRF", "1"))
         .andExpect(status().isNoContent());
+  }
+
+  private static String miniData(long issued) throws Exception {
+    var utf8 = java.nio.charset.StandardCharsets.UTF_8;
+    String user = "{\"id\":77,\"first_name\":\"Анна + К\"}";
+    String check = "auth_date=" + issued + "\nchat={}\nsignature=test\nuser=" + user;
+    var mac = javax.crypto.Mac.getInstance("HmacSHA256");
+    mac.init(new javax.crypto.spec.SecretKeySpec("WebAppData".getBytes(utf8), "HmacSHA256"));
+    mac.init(new javax.crypto.spec.SecretKeySpec(mac.doFinal(BOT_TOKEN.getBytes(utf8)), "HmacSHA256"));
+    return "user=" + java.net.URLEncoder.encode(user, utf8) + "&auth_date=" + issued
+        + "&signature=test&chat=%7B%7D&hash="
+        + java.util.HexFormat.of().formatHex(mac.doFinal(check.getBytes(utf8)));
+  }
+
+  @Test
+  void miniAppFormReachesControllerThroughRealServletFilters(
+      @org.springframework.boot.test.web.server.LocalServerPort int port) throws Exception {
+    String base = "http://127.0.0.1:" + port;
+    var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(base + "/mini-login"))
+        .header("X-BP-CSRF", "1").header("Origin", base)
+        .header("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8")
+        .POST(java.net.http.HttpRequest.BodyPublishers.ofString(
+            miniData(java.time.Instant.now().getEpochSecond() - 15))).build();
+    try (var client = java.net.http.HttpClient.newHttpClient()) {
+      var response = client.send(request, java.net.http.HttpResponse.BodyHandlers.discarding());
+      assertEquals(204, response.statusCode());
+      assertTrue(response.headers().firstValue("set-cookie").orElseThrow().contains("HttpOnly"));
+    }
+  }
+
+  @Test
+  void miniAppLoginRequiresFreshSignedDataAndHandlesAccountSwitch() throws Exception {
+    long now = java.time.Instant.now().getEpochSecond();
+    String data = miniData(now);
+    var type = "application/x-www-form-urlencoded;charset=UTF-8";
+    for (String invalid : java.util.List.of(data.replace("77%2C", "78%2C"),
+        data.replace("chat=%7B%7D", "chat=other"), miniData(now - 601), miniData(now + 120))) {
+      mvc.perform(post("/mini-login").contentType(type).content(invalid)
+          .header("X-BP-CSRF", "1")).andExpect(status().isUnauthorized());
+    }
+    mvc.perform(post("/mini-login").contentType(type).content(data + "&user=other")
+        .header("X-BP-CSRF", "1")).andExpect(status().isForbidden());
+    mvc.perform(post("/mini-login").contentType(type).content(data)
+        .header("Origin", "https://evil.example").header("X-BP-CSRF", "1"))
+        .andExpect(status().isForbidden());
+    mvc.perform(post("/mini-login").contentType(type).content(data)).andExpect(status().isForbidden());
+    Cookie session = mvc.perform(post("/mini-login").cookie(login()).contentType(type).content(data)
+        .header("X-BP-CSRF", "1")).andExpect(status().isNoContent()).andReturn()
+        .getResponse().getCookie(WebAuthService.COOKIE);
+    mvc.perform(get("/api/me").cookie(session)).andExpect(jsonPath("$.id").value(77))
+        .andExpect(jsonPath("$.name").value("Анна + К"));
+    mvc.perform(post("/mini-login").contentType(type).content(data)
+        .header("X-BP-CSRF", "1")).andExpect(status().isGone());
+    mvc.perform(post("/mini-login").cookie(session).contentType(type).content(data)
+        .header("X-BP-CSRF", "1")).andExpect(status().isNoContent());
   }
 
   @Test

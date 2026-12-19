@@ -126,9 +126,12 @@ public class ScriptListUi implements ChatCommand, CallbackHandler {
                             boolean privateChat) {
     switch (action) {
       case "s" -> showCard(sender, chatId, messageId, script);
-      case "S" -> Telegram.answer(sender, query.getId(),
-          "Перешлите эту карточку в другой чат с ботом, сохранив имя отправителя. "
-              + "Бот предложит установить скрипт.", true);
+      case "S" -> {
+        // Upgrade older cards without sending another copy of the code.
+        showCard(sender, chatId, messageId, script);
+        Telegram.answer(sender, query.getId(),
+            "Нажмите «Поделиться» ещё раз и выберите чат с ботом.", true);
+      }
       case "c" -> {
         String extension = ScriptRecord.ENGINE_JS.equals(script.record().engine()) ? "js" : "groovy";
         Telegram.sendDocument(sender, chatId, "script-" + script.record().id() + "." + extension,
@@ -166,7 +169,8 @@ public class ScriptListUi implements ChatCommand, CallbackHandler {
           return;
         }
         Telegram.edit(sender, chatId, messageId, "🗑 Удалить скрипт <b>#" + script.record().id()
-                + "</b>?\n" + Html.code(script.record().title()),
+                + "</b>?\n" + Html.escape(Html.truncate(ScriptDescriber.describe(script).title(), 100))
+                + "\nВосстановление в течение 30 дней — /trash.",
             Keyboard.create().button("Да, удалить", "bp:D:" + script.record().id())
                 .button("Отмена", "bp:s:" + script.record().id()).build());
       }
@@ -175,11 +179,23 @@ public class ScriptListUi implements ChatCommand, CallbackHandler {
           denied(sender, query);
           return;
         }
-        runtime.delete(script.record().id());
+        var removed = views.archive(script, userId);
+        if (removed.isEmpty()) {
+          Telegram.answer(sender, query.getId(), "Скрипт изменился. Откройте /list ещё раз.", true);
+          return;
+        }
         Telegram.answer(sender, query.getId(), "Скрипт удалён", false);
-        Page page = page(chatId, null, 0);
-        Telegram.edit(sender, chatId, messageId, "🗑 Скрипт #" + script.record().id()
-            + " удалён.\n\n" + page.text, page.keyboard.build());
+        var entry = removed.get();
+        String receipt = views.deletion(entry);
+        var restore = ScriptViews.restoreButton(entry.id()).build();
+        Message sent = Telegram.send(sender, chatId, receipt, restore,
+            entry.messageId() == null ? messageId : entry.messageId());
+        if (sent == null) {
+          Telegram.edit(sender, chatId, messageId, receipt, restore);
+        } else {
+          Page page = page(chatId, null, 0);
+          Telegram.edit(sender, chatId, messageId, page.text, page.keyboard.build());
+        }
       }
       default -> Telegram.answer(sender, query.getId(), "Неизвестное действие", false);
     }
@@ -188,7 +204,7 @@ public class ScriptListUi implements ChatCommand, CallbackHandler {
   private void showCard(AbsSender sender, String chatId, Integer messageId, LoadedScript script) {
     Map<String, ScriptViews.Usage> usage = views.usage24h(chatId);
     Telegram.edit(sender, chatId, messageId, views.card(script, usage.get(script.record().id())),
-        ScriptViews.cardKeyboard(script, true).build());
+        views.cardKeyboard(script, true).build());
   }
 
   private void showFeature(AbsSender sender, String chatId, Integer messageId, String hash) {
@@ -211,6 +227,7 @@ public class ScriptListUi implements ChatCommand, CallbackHandler {
     if (ScriptViews.webEnabled()) {
       keyboard.editor("🛠 Открыть в редакторе", chatId, null).row();
     }
+    keyboard.share(runtime.share(scripts)).row();
     keyboard.button("🗑 Удалить фичу", "bp:F:" + hash).row()
         .button("« К списку", "bp:l:0").button("✖ Закрыть", "bp:x");
     Telegram.edit(sender, chatId, messageId, text.toString(), keyboard.build());
@@ -234,15 +251,14 @@ public class ScriptListUi implements ChatCommand, CallbackHandler {
     }
     if (!confirmed) {
       Telegram.edit(sender, chatId, messageId, "🗑 Удалить фичу <b>" + Html.escape(feature)
-              + "</b> и все её скрипты (" + scripts.size() + ")?",
+              + "</b> и все её скрипты (" + scripts.size() + ")? Восстановление — /trash.",
           Keyboard.create().button("Да, удалить", "bp:G:" + hash).button("Отмена", "bp:f:" + hash)
               .build());
       return;
     }
-    int removed = runtime.deleteFeature(chatId, feature);
-    Page page = page(chatId, null, 0);
+    long removed = scripts.stream().filter(s -> views.archive(s, userId).isPresent()).count();
     Telegram.edit(sender, chatId, messageId, "🗑 Фича «" + Html.escape(feature) + "» удалена ("
-        + removed + " скр.)\n\n" + page.text, page.keyboard.build());
+        + removed + " скр.)\nВосстановление в течение 30 дней — /trash", null);
   }
 
   record Page(String text, Keyboard keyboard) {
@@ -279,7 +295,7 @@ public class ScriptListUi implements ChatCommand, CallbackHandler {
     if (entries.isEmpty()) {
       text.append(query == null
           ? "\nСкриптов пока нет. Отправьте <code>script()...</code>, <code>/js код</code> или "
-          + "попросите <code>/ai</code> сделать фичу."
+          + "попросите <code>/ai</code> сделать фичу. Удалённые скрипты — /trash."
           : "\nНичего не найдено.");
     } else {
       int from = current * pageSize;

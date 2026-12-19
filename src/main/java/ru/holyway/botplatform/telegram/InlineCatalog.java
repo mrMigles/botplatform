@@ -56,12 +56,28 @@ public class InlineCatalog implements Consumer<Update>, ChatCommand {
     }
     var installed = runtime.create(ctx.chatId(), entry.engine(), entry.source(), ctx.userId(),
         null, entry.title(), entry.originFor(ctx.userId()));
-    ctx.reply(views.card(installed, null), ScriptViews.cardKeyboard(installed, false).build());
+    var card = ctx.reply(views.card(installed, null), views.cardKeyboard(installed, false).build());
+    if (card != null) runtime.rememberMessage(installed.record().id(), card.getMessageId());
   }
 
   @Override
   public void accept(Update update) {
     var request = update.getInlineQuery();
+    if (request.getQuery() != null && request.getQuery().startsWith("share ")) {
+      String token = request.getQuery().substring(6).strip();
+      var scripts = runtime.shared(token);
+      boolean expired = scripts.isEmpty();
+      String title = expired ? "Ссылка устарела" : ScriptViews.shareTitle(scripts);
+      String text = expired ? "Откройте /list в исходном чате и нажмите «Поделиться» ещё раз."
+          : "/share@" + username + " " + token + "\n📦 " + title;
+      InlineQueryResultArticle article = InlineQueryResultArticle.builder()
+          .id("share").title(title)
+          .description(expired ? text : "Отправить в чат с ботом · скриптов " + scripts.size()
+              + " · установка после подтверждения")
+          .inputMessageContent(InputTextMessageContent.builder().messageText(text).build()).build();
+      answer(request.getId(), List.of(article), "");
+      return;
+    }
     var matches = catalog.search(request.getFrom().getId(), request.getQuery());
     String offset = request.getOffset();
     int start = offset != null && offset.matches("[0-9]{1,8}") ? Integer.parseInt(offset) : 0;
@@ -76,10 +92,14 @@ public class InlineCatalog implements Consumer<Update>, ChatCommand {
                     + "\n" + e.title()).build())
             .build())
         .toList();
+    answer(request.getId(), results, start + 50 < matches.size() ? String.valueOf(start + 50) : "");
+  }
+
+  private void answer(String id, List<InlineQueryResult> results, String offset) {
     try {
-      sender.execute(AnswerInlineQuery.builder().inlineQueryId(update.getInlineQuery().getId())
+      sender.execute(AnswerInlineQuery.builder().inlineQueryId(id)
           .results(results).isPersonal(true).cacheTime(0)
-          .nextOffset(start + 50 < matches.size() ? String.valueOf(start + 50) : "").build());
+          .nextOffset(offset).build());
     } catch (Exception e) {
       LOGGER.warn("Inline answer failed: {}", e.getMessage());
     }

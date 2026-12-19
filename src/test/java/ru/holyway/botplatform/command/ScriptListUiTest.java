@@ -238,7 +238,9 @@ class ScriptListUiTest {
     assertTrue(h.runtime.find(id).isEmpty());
     assertTrue(h.runtime.list(CHAT).isEmpty());
     assertTrue(h.answerTexts().contains("Скрипт удалён"));
-    assertTrue(h.lastEdit().getText().contains("удалён"));
+    assertTrue(h.lastSent().getText().contains("удалён"));
+    assertTrue(h.lastSent().getText().contains("#" + id));
+    assertTrue(h.lastEdit().getText().contains("Скрипты чата"));
   }
 
   @Test

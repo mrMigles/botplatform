@@ -515,16 +515,23 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
     requests.update(stored.finish(AiRequest.DONE, feature, details.toString(), iterations,
         Instant.now()));
     stats.recordAi(ctx.chatId(), System.currentTimeMillis() - start, false);
+    var installed = created.stream().map(runtime::find).flatMap(java.util.Optional::stream).toList();
+    if (installed.isEmpty()) return;
+    String token = runtime.share(installed);
+    if (status != null) {
+      created.forEach(id -> runtime.rememberMessage(id, status.getMessageId()));
+    }
     String text = "🧠 Фича «" + Html.escape(feature) + "» " + (target != null ? "обновлена" : "установлена")
-        + " ✅\n\n" + Html.escape(attempt.summary()) + "\n\n📜 Скриптов: " + created.size()
+        + " ✅\n\n" + Html.escape(Html.truncate(attempt.summary(), 1500)) + "\n\n📜 Скриптов: " + created.size()
         + " · 🧪 Тесты: " + attempt.passed() + "/" + attempt.results().size()
         + " · 🔁 Попыток: " + iterations
-        + "\n<i>Доработать: ответьте на это сообщение командой /ai …</i>";
+        + "\n<i>Доработать: ответьте на это сообщение командой /ai …</i>"
+        + "\n📦 " + Html.code("/share " + token);
     Keyboard keyboard = Keyboard.create()
         .button("📄 Код", "bp:ai:code:" + stored.id())
         .button(replaced.isEmpty() ? "🗑 Удалить фичу" : "↩️ Вернуть как было",
             "bp:ai:undo:" + stored.id())
-        .row().button("📜 Все скрипты", "bp:l:0");
+        .row().share(token).button("📜 Все скрипты", "bp:l:0");
     edit(ctx, status, text, keyboard);
   }
 
@@ -599,7 +606,7 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
     if (action.equals("code")) {
       for (String scriptId : created) {
         runtime.find(scriptId).ifPresent(s -> Telegram.send(sender, chatId,
-            views.card(s, null), ScriptViews.cardKeyboard(s, false).build(),
+            views.card(s, null), views.cardKeyboard(s, false).build(),
             message.getMessageId()));
       }
       return;
@@ -623,7 +630,8 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
       }
       int removed = 0;
       for (String scriptId : created) {
-        if (runtime.delete(scriptId)) {
+        if (runtime.find(scriptId).filter(s -> chatId.equals(s.record().chatId()))
+            .flatMap(s -> views.archive(s, userId)).isPresent()) {
           removed++;
         }
       }
@@ -637,6 +645,7 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
           request.iterations(), request.finishedAt()));
       Telegram.edit(sender, chatId, message.getMessageId(), replaced.isEmpty()
           ? "🗑 Фича «" + Html.escape(request.feature()) + "» удалена, скриптов: " + removed
+              + "\nВосстановление в течение 30 дней — /trash"
           : "↩️ Фича «" + Html.escape(request.feature()) + "» возвращена к прежней версии "
               + "(новых скриптов удалено: " + removed + ")", null);
     }

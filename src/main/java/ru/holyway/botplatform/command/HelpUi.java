@@ -152,6 +152,8 @@ public class HelpUi implements ChatCommand, CallbackHandler {
 
           📜 /list — скрипты чата · 🔎 /who — чей это ответ (реплаем) · ⚠️ /logs — ошибки · 🔐 /put — секреты
 
+          📤 /share — в ответ на карточку или отчёт ИИ · 🗑 /trash — корзина за 30 дней
+
           Выберите раздел 👇""";
     };
   }

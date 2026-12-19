@@ -13,6 +13,7 @@ import ru.holyway.botplatform.scripting.engine.groovy.GroovyDslEngine;
 import ru.holyway.botplatform.storage.ErrorLogStore;
 import ru.holyway.botplatform.storage.ScriptError;
 import ru.holyway.botplatform.storage.ScriptRecord;
+import ru.holyway.botplatform.storage.ScriptStore.Deleted;
 import ru.holyway.botplatform.telegram.TelegramMessageEntity;
 import ru.holyway.botplatform.telegram.ui.Html;
 import ru.holyway.botplatform.telegram.ui.Keyboard;
@@ -69,6 +70,15 @@ public class ScriptCommands implements CallbackHandler {
     String text = entity.getText();
     if (text == null) {
       return false;
+    }
+    if (text.startsWith("🧠 Фича «") && (forwardedFromUs(entity.getMessage())
+        || text.contains("📦 /share "))) {
+      var ctx = new CommandContext(entity, "", "");
+      var marker = java.util.regex.Pattern.compile("📦 /share ([0-9a-f]{32})$").matcher(text);
+      if (marker.find()) offerShare(ctx, marker.group(1));
+      else ctx.reply("Это старый отчёт ИИ. В исходном чате ответьте на него командой /share "
+          + "и выберите этот чат.");
+      return true;
     }
     if (forwardedFromUs(entity.getMessage()) && ScriptViews.cardId(text) != null) {
       offerInstall(new CommandContext(entity, "", ""), entity.getMessage());
@@ -165,8 +175,9 @@ public class ScriptCommands implements CallbackHandler {
       LoadedScript script = runtime.create(chatId, install.engine(), install.source(),
           query.getFrom().getId(), null, null, "chat");
       pending.invalidate(token);
+      runtime.rememberMessage(script.record().id(), message.getMessageId());
       Telegram.edit(sender, chatId, message.getMessageId(), views.card(script, null),
-          ScriptViews.cardKeyboard(script, false).build());
+          views.cardKeyboard(script, false).build());
       Telegram.answer(sender, query.getId(), "Скрипт установлен", false);
     } catch (ScriptCompileException e) {
       Telegram.answer(sender, query.getId(), Html.truncate("Ошибка компиляции: "
@@ -203,6 +214,7 @@ public class ScriptCommands implements CallbackHandler {
     try {
       LoadedScript script = runtime.create(ctx.chatId(), engine, source, ctx.userId(), null, null,
           "chat");
+      runtime.rememberMessage(script.record().id(), ctx.message().getMessageId());
       sendCard(ctx, script);
     } catch (ScriptCompileException e) {
       ctx.reply("❌ Ошибка компиляции:\n" + Html.code(Html.truncate(e.getMessage(), 1500)));
@@ -213,7 +225,7 @@ public class ScriptCommands implements CallbackHandler {
 
   /** Sends the script card; it starts with the "📜 #id" header so replies edit the script. */
   void sendCard(CommandContext ctx, LoadedScript script) {
-    ctx.reply(views.card(script, null), ScriptViews.cardKeyboard(script, false).build());
+    ctx.reply(views.card(script, null), views.cardKeyboard(script, false).build());
   }
 
   private void edit(CommandContext ctx, LoadedScript script, String source) {
@@ -238,8 +250,9 @@ public class ScriptCommands implements CallbackHandler {
           + "автору скрипта.");
       return;
     }
-    runtime.delete(script.record().id());
-    ctx.reply("Скрипт удален");
+    views.archive(script, ctx.userId()).ifPresentOrElse(
+        entry -> ctx.reply(views.deletion(entry), ScriptViews.restoreButton(entry.id()).build()),
+        () -> ctx.reply("Скрипт изменился. Откройте /list ещё раз."));
   }
 
   // ------------------------------------------------------------------ slash commands
@@ -277,6 +290,101 @@ public class ScriptCommands implements CallbackHandler {
         }
       }
     };
+  }
+
+  public ChatCommand shareCommand() {
+    return simple("share", "ответьте на карточку или отчёт ИИ, чтобы выбрать чат", ctx -> {
+      if (!ctx.args().isBlank()) {
+        offerShare(ctx, ctx.args().strip().split("\\s+", 2)[0]);
+        return;
+      }
+      Message reply = ctx.replyTo();
+      LoadedScript script = reply == null ? null : repliedScript(ctx.chatId(), reply);
+      List<LoadedScript> scripts = script == null ? List.of() : List.of(script);
+      if (reply != null && reply.getText() != null && scripts.isEmpty()) {
+        var marker = java.util.regex.Pattern.compile("^🧠 Фича «(.+?)» (?:установлена|обновлена)")
+            .matcher(reply.getText());
+        if (marker.find()) {
+          scripts = runtime.list(ctx.chatId()).stream()
+              .filter(s -> marker.group(1).equals(s.record().feature())).toList();
+        }
+      }
+      if (scripts.isEmpty()) {
+        ctx.reply("Ответьте /share на карточку или отчёт ИИ в исходном чате. "
+            + "Также можно открыть /list и нажать «Поделиться».");
+        return;
+      }
+      String token = runtime.share(scripts);
+      ctx.reply("📦 <b>" + Html.escape(ScriptViews.shareTitle(scripts)) + "</b> · скриптов "
+          + scripts.size() + "\nВыберите чат с ботом и нажмите на результат поиска. "
+          + "Или отправьте туда команду\n" + Html.code("/share " + token),
+          Keyboard.create().share(token).build());
+    });
+  }
+
+  private void offerShare(CommandContext ctx, String token) {
+    var scripts = runtime.shared(token);
+    if (scripts.isEmpty()) {
+      ctx.reply("Ссылка устарела или скрипт изменён. Попросите отправить его заново из /list.");
+      return;
+    }
+    if (scripts.stream().anyMatch(s -> ctx.chatId().equals(s.record().chatId()))) {
+      ctx.reply("Этот скрипт уже в этом чате. Нажмите «Поделиться» и выберите другой чат с ботом.",
+          Keyboard.create().share(token).build());
+      return;
+    }
+    String key = token + ":" + ctx.chatId();
+    StringBuilder text = new StringBuilder("📦 <b>")
+        .append(Html.escape(ScriptViews.shareTitle(scripts))).append("</b> · скриптов ")
+        .append(scripts.size()).append("\n");
+    for (var script : scripts.stream().limit(8).toList()) {
+      text.append("\n• ").append(Html.escape(Html.truncate(
+          ScriptDescriber.describe(script).title(), 80)))
+          .append(script.record().enabled() ? "" : " (выключен)");
+    }
+    if (scripts.size() > 8) text.append("\n… и ещё ").append(scripts.size() - 8);
+    ctx.reply(text + "\n\nПроверьте код. Скрипты будут работать с правами того, кто нажмёт "
+            + "«Установить». Настройки /put и сохранённые данные нужно задать заново.",
+        Keyboard.create().button("📄 Код", "bp:src:" + key).button("✅ Установить", "bp:take:" + key)
+            .row().button("Отмена", "bp:x").build());
+  }
+
+  private void receiveShare(CallbackQuery query, Message message, String[] parts, AbsSender sender) {
+    String chat = String.valueOf(message.getChatId());
+    if (parts.length != 4 || !parts[3].equals(chat)) return;
+    String token = parts[2];
+    if ("src".equals(parts[1])) {
+      var scripts = runtime.shared(token);
+      if (scripts.isEmpty()) {
+        Telegram.answer(sender, query.getId(), "Ссылка устарела. Попросите новую.", true);
+        return;
+      }
+      StringBuilder code = new StringBuilder();
+      for (var script : scripts) {
+        var r = script.record();
+        code.append("// ").append(r.engine()).append(" · ").append(r.id())
+            .append("\n").append(r.source()).append("\n\n");
+      }
+      Telegram.sendDocument(sender, chat, "scripts.txt", code.toString(),
+          "Код для проверки перед установкой");
+      return;
+    }
+    try {
+      var installed = runtime.installShared(chat, query.getFrom().getId(), token);
+      for (var s : installed) runtime.rememberMessage(s.record().id(), message.getMessageId());
+      Keyboard buttons = Keyboard.create();
+      for (var s : installed.stream().limit(8).toList()) {
+        buttons.button("📜 " + Html.truncate(ScriptDescriber.describe(s).title(), 45),
+            "bp:s:" + s.record().id()).row();
+      }
+      Telegram.edit(sender, chat, message.getMessageId(), "✅ Установлено · "
+          + Html.escape(ScriptViews.shareTitle(installed)) + "\nСкриптов " + installed.size()
+          + " · автор " + Html.code(query.getFrom().getId().toString())
+          + "\nУправление и настройка секретов — /list и /put",
+          buttons.share(runtime.share(installed)).build());
+    } catch (ScriptCompileException | ScriptRuntime.LimitExceededException e) {
+      Telegram.answer(sender, query.getId(), Html.truncate(e.getMessage(), 190), true);
+    }
   }
 
   public ChatCommand removeCommand() {
@@ -319,7 +427,9 @@ public class ScriptCommands implements CallbackHandler {
       }
       LoadedScript script = runtime.find(scriptId).orElse(null);
       if (script == null) {
-        ctx.reply("Это сообщение отправил скрипт, но его уже удалили.");
+        runtime.trash(ctx.chatId()).stream().filter(d -> scriptId.equals(d.id())).findFirst()
+            .ifPresentOrElse(d -> ctx.reply(views.deletion(d), ScriptViews.restoreButton(d.id()).build()),
+                () -> ctx.reply("Это сообщение отправил скрипт, но его уже удалили."));
         return;
       }
       if (!script.record().chatId().equals(ctx.chatId())) {
@@ -328,6 +438,75 @@ public class ScriptCommands implements CallbackHandler {
       }
       sendCard(ctx, script);
     });
+  }
+
+  public ChatCommand trashCommand() {
+    return simple("trash", "корзина чата — восстановить скрипты за 30 дней", ctx ->
+        trashPage(ctx.sender(), ctx.chatId(), ctx.userId(), null, 0));
+  }
+
+  private void trashPage(AbsSender sender, String chat, long user, Integer message, int page) {
+    boolean admin = views.permissions().isChatAdmin(chat, user);
+    var items = runtime.trash(chat).stream()
+        .filter(d -> admin || d.script().ownerId() == user).toList();
+    int start = Math.min(Math.max(0, page), Math.max(0, (items.size() - 1) / 6)) * 6;
+    Keyboard keys = Keyboard.create();
+    StringBuilder text = new StringBuilder("🗑 <b>Корзина чата</b> · 30 дней\n");
+    if (items.isEmpty()) text.append("Нет доступных для восстановления скриптов.");
+    else text.append("Выберите скрипт, чтобы посмотреть сведения и восстановить его.\n");
+    for (int i = start; i < Math.min(start + 6, items.size()); i++) {
+      Deleted entry = items.get(i);
+      String title = Html.truncate(entry.title(), 48);
+      text.append("\n").append(i + 1).append(". ").append(Html.escape(title))
+          .append(" · ").append(views.formatTime(entry.at()));
+      keys.button((i + 1) + ". " + title, "bp:trash:item:" + entry.id()).row();
+    }
+    if (start > 0) keys.button("‹ Назад", "bp:trash:" + (start / 6 - 1));
+    if (start + 6 < items.size()) keys.button("Далее ›", "bp:trash:" + (start / 6 + 1));
+    keys.row().button("✖ Закрыть", "bp:x");
+    if (message == null) Telegram.send(sender, chat, text.toString(), keys.build(), null);
+    else Telegram.edit(sender, chat, message, text.toString(), keys.build());
+  }
+
+  private void trashAction(CallbackQuery query, Message message, String[] parts, AbsSender sender) {
+    String chat = String.valueOf(message.getChatId());
+    long user = query.getFrom().getId();
+    if (parts.length < 3) return;
+    if (parts[1].equals("trash") && parts[2].matches("[0-9]{1,7}")) {
+      trashPage(sender, chat, user, message.getMessageId(), Integer.parseInt(parts[2]));
+      return;
+    }
+    String id = parts[parts.length - 1];
+    var entry = runtime.trash(chat).stream().filter(d -> d.id().equals(id)).findFirst().orElse(null);
+    if (entry == null) {
+      Telegram.answer(sender, query.getId(), "Уже восстановлено или прошло 30 дней.", true);
+      return;
+    }
+    if (entry.script().ownerId() != user && !views.permissions().isChatAdmin(chat, user)) {
+      Telegram.answer(sender, query.getId(), "Восстановить может автор или администратор чата.", true);
+      return;
+    }
+    if (parts[1].equals("trash")) {
+      Telegram.edit(sender, chat, message.getMessageId(), views.deletion(entry),
+          ScriptViews.restoreButton(id).row().button("‹ Корзина", "bp:trash:0").build());
+      return;
+    }
+    try {
+      var restored = runtime.restore(chat, id, user);
+      String note = restored.record().enabled() ? "Скрипт снова работает."
+          : "Скрипт выключен. Проверьте код перед включением.";
+      String text = "↩️ «" + Html.escape(Html.truncate(ScriptDescriber.describe(restored).title(), 80))
+          + "» восстановлен как #" + restored.record().id() + " · автор "
+          + Html.code(String.valueOf(user)) + "\n" + note;
+      var sent = Telegram.send(sender, chat, text,
+          Keyboard.create().button("📜 Открыть скрипт", "bp:s:" + restored.record().id()).build(),
+          message.getMessageId());
+      if (sent != null) runtime.rememberMessage(restored.record().id(), sent.getMessageId());
+      Telegram.edit(sender, chat, message.getMessageId(), views.deletedSummary(entry)
+          + "\n✅ Восстановлен как #" + restored.record().id(), null);
+    } catch (ScriptCompileException | ScriptRuntime.LimitExceededException e) {
+      Telegram.answer(sender, query.getId(), Html.truncate(e.getMessage(), 190), true);
+    }
   }
 
   public ChatCommand clearCommand() {
@@ -341,7 +520,7 @@ public class ScriptCommands implements CallbackHandler {
         ctx.reply("В чате нет скриптов");
         return;
       }
-      ctx.reply("🧹 Удалить <b>все " + count + "</b> скриптов чата? Это необратимо.",
+      ctx.reply("🧹 Удалить <b>все " + count + "</b> скриптов чата? Восстановление через /trash в течение 30 дней.",
           Keyboard.create().button("Да, удалить все", "bp:clr:" + ctx.userId())
               .button("Отмена", "bp:x").build());
     });
@@ -394,11 +573,19 @@ public class ScriptCommands implements CallbackHandler {
 
   @Override
   public Set<String> prefixes() {
-    return Set.of("clr", "in");
+    return Set.of("clr", "in", "take", "src", "restore", "trash");
   }
 
   @Override
   public void handle(CallbackQuery query, Message message, String[] parts, AbsSender sender) {
+    if (parts[1].equals("trash") || parts[1].equals("restore")) {
+      trashAction(query, message, parts, sender);
+      return;
+    }
+    if (parts[1].equals("take") || parts[1].equals("src")) {
+      receiveShare(query, message, parts, sender);
+      return;
+    }
     if (parts[1].equals("in")) {
       install(query, message, parts.length > 2 ? parts[2] : "", sender);
       return;
@@ -411,8 +598,10 @@ public class ScriptCommands implements CallbackHandler {
           true);
       return;
     }
-    int removed = runtime.clear(chatId);
-    Telegram.edit(sender, chatId, message.getMessageId(), "🧹 Скрипты очищены (" + removed + ")",
+    long removed = runtime.list(chatId).stream()
+        .filter(s -> views.archive(s, userId).isPresent()).count();
+    Telegram.edit(sender, chatId, message.getMessageId(), "🧹 Скрипты очищены (" + removed + ")"
+        + "\nВосстановление в течение 30 дней — /trash",
         null);
   }
 

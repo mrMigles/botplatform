@@ -4,6 +4,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import org.telegram.telegrambots.meta.api.objects.Message;
 import org.telegram.telegrambots.meta.bots.AbsSender;
+import ru.holyway.botplatform.command.ScriptDescriber;
 import ru.holyway.botplatform.command.ScriptViews;
 import ru.holyway.botplatform.runtime.ScriptRuntime.LoadedScript;
 import ru.holyway.botplatform.telegram.ui.Html;
@@ -63,19 +64,22 @@ public class WebChangeNotifier {
     Integer previous = recent.getIfPresent(id);
     boolean withCard = change == Change.CREATED || change == Change.EDITED;
     String text = header(user, change) + (withCard ? "\n\n" + views.card(script, null)
-        : " — #" + id + " «" + Html.escape(Html.truncate(script.record().title(), 60)) + "»");
-    var keyboard = change == Change.DELETED ? null
-        : ScriptViews.cardKeyboard(script, false).build();
-    if (previous != null && (withCard || change == Change.DELETED)) {
+        : " — #" + id + " «" + Html.escape(Html.truncate(ScriptDescriber.describe(script).title(), 60)) + "»");
+    if (change == Change.DELETED) {
+      recent.invalidate(id);
+      Telegram.send(bot, chatId, text + "\nВосстановление в течение 30 дней — /trash",
+          ScriptViews.restoreButton(id).build(), previous);
+      return;
+    }
+    var keyboard = views.cardKeyboard(script, false).build();
+    if (previous != null && withCard) {
       Telegram.edit(bot, chatId, previous, text, keyboard);
-      if (change == Change.DELETED) {
-        recent.invalidate(id);
-      }
       return;
     }
     Message sent = Telegram.send(bot, chatId, text, keyboard, null);
     if (sent != null && withCard) {
       recent.put(id, sent.getMessageId());
+      if (change == Change.CREATED) views.rememberCreation(script, sent.getMessageId());
     }
   }
 }

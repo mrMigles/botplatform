@@ -98,8 +98,9 @@ public class BotConfiguration {
 
   @Bean
   public ScriptViews scriptViews(StatsStore statsStore, StatsCollector stats,
-                                 PermissionService permissions, BotProperties properties) {
-    return new ScriptViews(statsStore, stats, permissions, properties);
+                                 PermissionService permissions, BotProperties properties,
+                                 ScriptRuntime runtime) {
+    return new ScriptViews(statsStore, stats, permissions, properties, runtime);
   }
 
   @Bean
@@ -119,6 +120,8 @@ public class BotConfiguration {
         .register(HelpCommands.scriptHelp())
         .register(HelpCommands.scriptExamples())
         .register(inline)
+        .register(scripts.shareCommand())
+        .register(scripts.trashCommand())
         .register(scripts.removeCommand())
         .register(scripts.whoCommand())
         .register(scripts.clearCommand())

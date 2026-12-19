@@ -9,6 +9,8 @@ import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import ru.holyway.botplatform.telegram.ui.Html;
@@ -81,6 +83,28 @@ public class AuthController {
     return ResponseEntity.status(HttpStatus.SEE_OTHER)
         .header(HttpHeaders.SET_COOKIE, cookie(session, auth.sessionTtl(), request))
         .header(HttpHeaders.LOCATION, location(redirect)).build();
+  }
+
+  @PostMapping(value = "/mini-login", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+  public ResponseEntity<Void> miniLogin(HttpServletRequest request,
+      @RequestBody MultiValueMap<String, String> fields) {
+    if (!auth.configured() || request.getHeader(WebSecurityFilter.CSRF_HEADER) == null
+        || !WebSecurityFilter.sameOrigin(request)
+        || "cross-site".equals(request.getHeader("Sec-Fetch-Site"))
+        || fields.values().stream().anyMatch(values -> values.size() != 1 || values.getFirst() == null)) {
+      return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+    }
+    var user = telegram.verifyMiniApp(fields.toSingleValueMap(), Instant.now()).orElse(null);
+    if (user == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+    String current = WebSecurityFilter.cookie(request, WebAuthService.COOKIE);
+    boolean reused = usedSignatures.asMap().putIfAbsent(fields.getFirst("hash"), true) != null;
+    if (reused && auth.resolve(current).map(s -> s.userId() != user.id()).orElse(true)) {
+      return ResponseEntity.status(HttpStatus.GONE).build();
+    }
+    String name = user.firstName() == null ? String.valueOf(user.id()) : user.firstName();
+    String session = auth.loginTelegram(user.id(), name, String.valueOf(user.id()), current);
+    return ResponseEntity.noContent().header(HttpHeaders.CACHE_CONTROL, "no-store")
+        .header(HttpHeaders.SET_COOKIE, cookie(session, auth.sessionTtl(), request)).build();
   }
 
   @GetMapping(value = "/auth", produces = MediaType.TEXT_HTML_VALUE)

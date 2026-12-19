@@ -25,6 +25,13 @@ public final class Keyboard {
     return this;
   }
 
+  /** Telegram opens its native chat picker and pre-fills an inline query. */
+  public Keyboard share(String token) {
+    row.add(InlineKeyboardButton.builder().text("📤 Поделиться")
+        .switchInlineQuery("share " + token).build());
+    return this;
+  }
+
   public Keyboard url(String text, String url) {
     row.add(InlineKeyboardButton.builder().text(text).url(url).build());
     return this;

@@ -323,13 +323,13 @@ async function toggleEnabled() {
 async function deleteCurrent() {
   const s = state.current;
   if (!s?.id) return;
-  if (!(await confirmDialog('Удалить скрипт?', `«${s.name || s.title}» будет удалён из чата без возможности восстановления.`, 'Удалить', 'btn-danger'))) return;
+  if (!(await confirmDialog('Удалить скрипт?', `«${s.name || s.title}» переместится в корзину на 30 дней. Восстановить можно командой /trash в чате.`, 'Удалить', 'btn-danger'))) return;
   await api('DELETE', `/scripts/${encodeURIComponent(s.id)}`);
   state.dirty = false;
   state.current = null;
   await loadScripts();
   newScript();
-  toast('Скрипт удалён');
+  toast('В корзине на 30 дней. Восстановление — /trash в чате.');
 }
 
 function download() {
@@ -668,9 +668,11 @@ async function showAiResult(result, mode) {
 
 // ------------------------------------------------------------------ boot & auth
 
-function showLogin() {
+function showLogin(mini = false) {
   document.body.innerHTML = `<main class="auth-card"><div class="logo">⚡</div>
-    <h1>Редактор скриптов</h1><p>Чтобы войти, нажмите <b>🛠 Редактор</b> под <b>/list</b> в чате или отправьте <b>/web</b> — редактор откроется уже с входом через Telegram. Вход сохраняется на 30 дней.</p></main>`;
+    <h1>Редактор скриптов</h1>
+    ${mini ? '<p>Не удалось подтвердить вход через Telegram. Закройте окно и нажмите «Открыть» в профиле бота ещё раз.</p>' : ''}
+    <p>Чтобы войти, нажмите <b>🛠 Редактор</b> под <b>/list</b> в чате или отправьте <b>/web</b> — редактор откроется уже с входом через Telegram. Вход сохраняется на 30 дней.</p></main>`;
   document.body.className = 'auth-page';
 }
 
@@ -699,7 +701,33 @@ async function switchChat(chatId) {
   if ($('tab-errors').classList.contains('hidden') === false) loadErrors();
 }
 
+// Native Telegram launches the editor with signed initData in the URL fragment.
+// Never use the client-supplied user or chat as proof of identity.
+async function miniLogin() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const data = params.get('tgWebAppData') || window.Telegram?.WebApp?.initData;
+  if (!data) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  // An ordinary link with a copied fragment must not silently switch browser accounts.
+  if (!window.TelegramWebviewProxy && !window.external?.notify && !window.Telegram?.WebApp) return;
+  try {
+    if (window.Telegram?.WebApp) window.Telegram.WebApp.ready();
+    else if (window.TelegramWebviewProxy) window.TelegramWebviewProxy.postEvent('web_app_ready', '{}');
+    else window.external.notify(JSON.stringify({ eventType: 'web_app_ready', eventData: {} }));
+  } catch { /* Older clients may not implement the ready event. */ }
+  const response = await fetch('/mini-login', {
+    method: 'POST', credentials: 'same-origin', body: data,
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'X-BP-CSRF': '1' },
+  });
+  if (!response.ok) throw new AuthError('mini-login');
+}
+
 async function boot() {
+  try {
+    await miniLogin();
+  } catch {
+    return showLogin(true);
+  }
   try {
     state.me = await api('GET', '/me');
   } catch (e) {

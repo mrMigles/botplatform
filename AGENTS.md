@@ -217,7 +217,8 @@ for 30 s and dropped on join/leave updates). Do not add longer caches or stored 
   web endpoints. Nothing changes silently.
 - New web endpoints take the chat id through `ApiController.requireView` / `WebAccess.canView`,
   which also reject non-canonical ids (`-0100`, `+42`, `42 `): see `WebAccess.canonicalChatId`.
-- Web login: one-time token from `/web` in the chat, then a 30-day `HttpOnly` session cookie.
+- Web login: one-time token from `/web`, login_url or signed Mini App initData via POST /mini-login.
+  All three use the same 30-day `HttpOnly` session cookie.
   Mutating API calls need the `X-BP-CSRF` header and a same-origin `Origin` (`WebSecurityFilter`).
 - AI limits: 10 requests per user per hour, 150 per chat per day (`AI_*` env).
 
@@ -247,14 +248,19 @@ compiling**.
 
 - Every bot button's callback data is `bp:<prefix>:<args>`. The prefix is the handler key
   (`CallbackHandler.prefixes()`) and must be unique across handlers: currently `l v s t d D c e f F
-  G x S` (`ScriptListUi`), `clr in` (`ScriptCommands`), `h`, `ai`, `st`, `web`. Callback data is at
+  G x S` (`ScriptListUi`), `clr in take src trash restore` (`ScriptCommands`), `h`, `ai`, `st`, `web`. Callback data is at
   most 64 bytes: keep payloads server-side in a short-lived Caffeine cache behind a random token
   (see `ScriptCommands.PendingInstall`).
 - Scripts can never create `bp:`/`script:` buttons (`ReservedCallbacks`), and `UpdateRouter`
   ignores `bp:` presses on messages that scripts sent.
 - A script card starts with `📜 #<id>` (`ScriptViews.cardId`). Replying to a card with code edits the
   script, replying `-` removes it. A card forwarded from the bot offers a one-tap install; the
-  "📤 Поделиться" button explains how to forward the card without posting another message. Keep this header format stable: old cards in chats rely on it.
+  "📤 Поделиться" button opens Telegram's chat picker via switch_inline_query. Keep the header
+  stable. Share tokens reference the exact script revisions for up to 30 days. /share also
+  accepts replies to old AI reports in the source chat.
+- For explicit user deletions call ScriptViews.archive to retain the title and a 30-day snapshot.
+  ScriptRuntime.delete is for rollback and internal replacements. Restores use a fresh id and
+  strict compilation. Another person's code is restored disabled.
 - Messages that scripts send are recorded in `SentMessages` (30-day TTL) for `/who` and the
   permission checks above. A new send path in `JsHost`/`ScriptContext` must record its message id.
 

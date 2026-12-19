@@ -57,15 +57,18 @@ class WebChangeNotifierTest {
     notifier.edited(author, s); // quick re-save: same message is updated, no new one
     verify(h.sender, timeout(3000)).execute(any(EditMessageText.class));
     notifier.deleted(author, s);
-    verify(h.sender, timeout(3000).times(2)).execute(any(EditMessageText.class));
-    verify(h.sender, times(1)).execute(any(SendMessage.class));
+    verify(h.sender, timeout(3000).times(2)).execute(sent.capture());
+    assertTrue(sent.getValue().getText().contains("/trash"));
+    assertTrue(CommandHarness.callbackData(sent.getValue().getReplyMarkup())
+        .contains("bp:restore:" + s.record().id()));
+    verify(h.sender, times(1)).execute(any(EditMessageText.class));
 
     // the author's own private chat: nobody else to tell
     LoadedScript own = h.runtime.create(String.valueOf(CommandHarness.OWNER), "js",
         "on.text('a', m => m.reply('b'))", CommandHarness.OWNER, null, null, "web");
     notifier.created(author, own);
     Thread.sleep(300);
-    verify(h.sender, times(1)).execute(any(SendMessage.class));
+    verify(h.sender, times(2)).execute(any(SendMessage.class));
     verify(h.sender, never()).execute(any(org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage.class));
   }
 }

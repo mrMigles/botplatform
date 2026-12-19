@@ -229,7 +229,7 @@ class ScriptCommandsTest {
     String card = h.lastSent().getText();
     assertTrue(h.reply(OWNER, card, "-"));
     assertTrue(h.runtime.list(CHAT).isEmpty());
-    assertEquals("Скрипт удален", h.lastSent().getText());
+    assertTrue(h.lastSent().getText().contains("Скрипт удалён"));
   }
 
   @Test
@@ -482,12 +482,196 @@ class ScriptCommandsTest {
     assertEquals(2, first.chats());
   }
 
+  private static String shareQuery(SendMessage message) {
+    var keyboard = (org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup)
+        message.getReplyMarkup();
+    return keyboard.getKeyboard().stream().flatMap(List::stream)
+        .map(b -> b.getSwitchInlineQuery()).filter(java.util.Objects::nonNull)
+        .findFirst().orElseThrow();
+  }
+
   @Test
-  void shareButtonOnlyExplainsForwarding() throws Exception {
+  void aiReportProvidesTheSameRevisionForSharingAndForwarding() throws Exception {
+    var agent = new ru.holyway.botplatform.ai.AiAgentService(new ru.holyway.botplatform.ai.LlmClient() {
+      public String describe() { return "fake"; }
+      public String complete(String system, List<Turn> turns) {
+        return """
+            {"feature":"Пинг","summary":"Отвечает на /ping",
+             "scripts":[{"name":"Ответ","code":"on.command('ping', m => m.reply('pong'))"}],
+             "tests":[{"name":"ping","event":{"type":"message","text":"/ping"},
+             "expect":{"actions":[{"type":"send","text_contains":"pong"}]}}]}
+            """;
+      }
+    }, JS, h.runtime, new ru.holyway.botplatform.storage.memory.MemoryAiRequestStore(),
+        null, h.permissions, h.fixture.stats, h.views, h.fixture.properties);
+    try {
+      h.router.register(agent);
+      h.say(OWNER, "/ai сделай пинг");
+      verify(h.sender, org.mockito.Mockito.timeout(15000).atLeast(2)).execute(
+          any(org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText.class));
+      var report = h.lastEdit();
+      String share = report.getReplyMarkup().getKeyboard().stream().flatMap(List::stream)
+          .map(b -> b.getSwitchInlineQuery()).filter(java.util.Objects::nonNull)
+          .findFirst().orElseThrow();
+      assertTrue(report.getText().contains("/" + share));
+      assertEquals(only(), h.runtime.shared(share.substring(6)).getFirst());
+      assertEquals(1, h.sent().size());
+      String undo = callbackData(report.getReplyMarkup()).stream()
+          .filter(d -> d.startsWith("bp:ai:undo:")).findFirst().orElseThrow();
+      h.press(OWNER, 1001, undo);
+      assertTrue(h.runtime.list(CHAT).isEmpty());
+      assertEquals(1001, h.runtime.trash(CHAT).getFirst().messageId());
+      assertTrue(h.lastEdit().getText().contains("/trash"));
+    } finally {
+      agent.shutdown();
+    }
+  }
+
+  @Test
+  void shareOlderAiReportThroughNativePickerAndConfirmInDestination() throws Exception {
+    String feature = "Погода";
+    var first = h.create(CommandHarness.groovy("sun"), OWNER, feature);
+    var second = h.create(CommandHarness.groovy("rain"), OWNER, feature);
+    h.runtime.setEnabled(second.record().id(), false);
+    h.reply(OWNER, "🧠 Фича «Погода» установлена ✅", "/share");
+    String query = shareQuery(h.lastSent());
+    assertFalse(h.lastSent().getText().contains("script()"));
+    var inline = new InlineCatalog(null, h.sender, h.runtime, h.views, "TestBot");
+    InlineQuery q = new InlineQuery();
+    q.setQuery(query);
+    q.setId("picker");
+    Update update = new Update();
+    update.setInlineQuery(q);
+    inline.accept(update);
+    var answer = ArgumentCaptor.forClass(AnswerInlineQuery.class);
+    verify(h.sender).execute(answer.capture());
+    var article = (InlineQueryResultArticle) answer.getValue().getResults().getFirst();
+    String command = ((InputTextMessageContent) article.getInputMessageContent()).getMessageText();
+    assertTrue(command.startsWith("/share@TestBot "));
+    String dest = "-1004321";
+    var selected = RuntimeTestSupport.message(Long.parseLong(dest), "supergroup", command, OWNER, 2);
+    h.router.handleMessage(new TelegramMessageEntity(selected, null, h.sender));
+    assertTrue(h.runtime.list(dest).isEmpty());
+    var data = CommandHarness.callbackData(h.lastSent().getReplyMarkup());
+    String take = data.stream().filter(d -> d.startsWith("bp:take:")).findFirst().orElseThrow();
+    assertTrue(take.length() <= 64);
+    h.press(OWNER, 8, take);
+    assertEquals(2, h.runtime.list(CHAT).size());
+    h.pressIn(dest, STRANGER, 8, take);
+    var installed = h.runtime.list(dest);
+    assertEquals(2, installed.size());
+    assertTrue(installed.stream().allMatch(s -> s.record().ownerId() == STRANGER
+        && feature.equals(s.record().feature())));
+    assertFalse(h.runtime.findBySource(dest, second.record().source()).orElseThrow().record().enabled());
+    h.pressIn(dest, STRANGER, 8, take);
+    assertEquals(2, h.runtime.list(dest).size());
+    h.runtime.replace(first.record().id(), CommandHarness.groovy("changed"), OWNER);
+    h.say(OWNER, command);
+    assertTrue(h.lastSent().getText().contains("устарела"));
+  }
+
+  @Test
+  void forwardingNewAndOldAiReportsAndDuplicatePreflight() throws Exception {
+    var first = h.runtime.create("-777", "groovy", NOTHING, 81, "Quiz", "One", "ai");
+    var second = h.runtime.create("-777", "groovy", CommandHarness.groovy("quiz"), 81,
+        "Quiz", "Two", "ai");
+    var report = forwardedCard("unused", "unused", false, "TestBot");
+    report.setText("🧠 Фича «Quiz» установлена ✅");
+    h.router.handleMessage(new TelegramMessageEntity(report, null, h.sender));
+    assertTrue(h.lastSent().getText().contains("/share"));
+    String token = h.runtime.share(List.of(first, second));
+    report.setText(report.getText() + "\n📦 /share " + token);
+    h.router.handleMessage(new TelegramMessageEntity(report, null, h.sender));
+    assertTrue(h.lastSent().getText().contains("Quiz"));
+    h.press(OWNER, 42, "bp:src:" + token + ":" + CHAT);
+    verify(h.sender).execute(any(SendDocument.class));
+    h.create(second.record().source(), ADMIN, null);
+    h.press(OWNER, 42, "bp:take:" + token + ":" + CHAT);
+    assertTrue(h.runtime.findBySource(CHAT, NOTHING).isEmpty());
+    assertEquals(1, h.runtime.list(CHAT).size());
+    h.runtime.delete(second.record().id());
+    assertTrue(h.runtime.shared(token).isEmpty());
+  }
+
+  @Test
+  void whoDeletionLeavesAReceiptAndCanBeRestoredOnceByTheAuthor() throws Exception {
+    var sent = new ru.holyway.botplatform.storage.memory.MemorySentMessageStore();
+    ru.holyway.botplatform.runtime.SentMessages.install(sent);
+    try {
+      h.say(OWNER, "/js on.command('quiz', m => m.reply('ok'))");
+      String id = only().record().id();
+      assertTrue(shareQuery(h.lastSent()).startsWith("share "));
+      sent.record(CHAT, 41, id);
+      var bot = RuntimeTestSupport.message("quiz", 1, 41);
+      bot.getFrom().setIsBot(true);
+      var who = RuntimeTestSupport.message("/who", OWNER, 42);
+      who.setReplyToMessage(bot);
+      h.router.handleMessage(new TelegramMessageEntity(who, null, h.sender));
+      h.press(OWNER, 43, "bp:d:" + id);
+      h.press(OWNER, 43, "bp:D:" + id);
+      SendMessage receipt = h.lastSent();
+      assertEquals(1, receipt.getReplyToMessageId());
+      assertTrue(receipt.getText().contains("https://t.me/c/500/1"));
+      assertTrue(receipt.getText().contains("quiz"));
+      assertTrue(receipt.getText().contains("/trash"));
+      h.router.handleMessage(new TelegramMessageEntity(who, null, h.sender));
+      assertEquals(receipt.getText(), h.lastSent().getText());
+      String restore = "bp:restore:" + id;
+      h.press(STRANGER, 44, restore);
+      h.pressIn("-777", ADMIN, 44, restore);
+      assertTrue(h.runtime.list(CHAT).isEmpty());
+      h.say(OWNER, "/trash");
+      assertTrue(h.lastSent().getText().contains("quiz"));
+      h.press(OWNER, 44, restore);
+      assertTrue(only().active());
+      assertNotEquals(id, only().record().id());
+      assertTrue(h.runtime.trash(CHAT).isEmpty());
+      h.press(OWNER, 44, restore);
+      assertEquals(1, h.runtime.list(CHAT).size());
+    } finally {
+      ru.holyway.botplatform.runtime.SentMessages.install(null);
+    }
+  }
+
+  @Test
+  void adminRestoreIsDisabledAndDuplicateDoesNotConsumeTrash() throws Exception {
+    var script = h.create(NOTHING, OWNER, null);
+    String id = script.record().id();
+    h.press(ADMIN, 700, "bp:D:" + id);
+    var duplicate = h.create(NOTHING, OWNER, null);
+    h.press(ADMIN, 701, "bp:restore:" + id);
+    assertEquals(1, h.runtime.trash(CHAT).size());
+    h.runtime.delete(duplicate.record().id());
+    h.press(ADMIN, 701, "bp:restore:" + id);
+    assertEquals(ADMIN, only().record().ownerId());
+    assertFalse(only().active());
+    assertTrue(h.runtime.trash(CHAT).isEmpty());
+  }
+
+  @Test
+  void expiredSharesAndTrashAreRejectedEvenBeforeTtlCleanup() throws Exception {
+    var script = h.create(NOTHING, OWNER, null);
+    String token = h.runtime.share(List.of(script));
+    var old = java.time.Instant.now().minus(java.time.Duration.ofDays(31));
+    var store = h.fixture.scripts;
+    var share = store.share(token).orElseThrow();
+    store.saveShare(new ru.holyway.botplatform.storage.ScriptStore.Share(
+        token, CHAT, share.scripts(), old));
+    assertTrue(h.runtime.shared(token).isEmpty());
+    var deleted = h.views.archive(script, OWNER).orElseThrow();
+    store.archive(new ru.holyway.botplatform.storage.ScriptStore.Deleted(
+        deleted.id(), deleted.script(), deleted.title(), OWNER, old, null));
+    assertTrue(h.runtime.trash(CHAT).isEmpty());
+    h.press(OWNER, 5, "bp:restore:" + deleted.id());
+    assertTrue(h.runtime.list(CHAT).isEmpty());
+  }
+
+  @Test
+  void oldShareButtonUpgradesTheCardWithoutPostingCode() throws Exception {
     LoadedScript js = h.runtime.create(CHAT, "js", "on.text('a', m => m.reply('b'))", OWNER, null,
         null, "chat");
     h.press(STRANGER, 700, "bp:S:" + js.record().id());
     assertTrue(h.sent().isEmpty());
-    assertTrue(h.answerTexts().stream().anyMatch(t -> t.contains("Перешлите")));
+    assertTrue(h.answerTexts().stream().anyMatch(t -> t.contains("выберите чат")));
   }
 }

@@ -10,6 +10,7 @@ import ru.holyway.botplatform.storage.Ids;
 import ru.holyway.botplatform.storage.ScriptRecord;
 import ru.holyway.botplatform.storage.ScriptStore;
 
+import java.time.Duration;
 import java.util.Date;
 import java.util.List;
 import java.util.Optional;
@@ -19,10 +20,18 @@ public class MongoScriptStore implements ScriptStore {
   static final String COLLECTION = "scripts";
   private static final Sort ORDER = Sort.by("createdAt", "_id");
 
+  private static final String SHARES = "script_shares";
+  private static final String TRASH = "script_trash";
+  private static final String MESSAGES = "script_origins";
   private final MongoTemplate mongo;
 
   public MongoScriptStore(MongoTemplate mongo) {
     this.mongo = mongo;
+    for (String collection : List.of(SHARES, TRASH)) {
+      MongoSupport.ensureIndex(mongo, collection,
+          new Index().on("at", Sort.Direction.ASC).expire(Duration.ofDays(30)));
+    }
+    MongoSupport.ensureIndex(mongo, TRASH, new Index().on("script.chatId", Sort.Direction.ASC));
     MongoSupport.ensureIndex(mongo, COLLECTION, new Index().on("chatId", Sort.Direction.ASC));
   }
 
@@ -59,6 +68,7 @@ public class MongoScriptStore implements ScriptStore {
 
   @Override
   public boolean delete(String id) {
+    mongo.remove(Query.query(Criteria.where("_id").is(id)), MESSAGES);
     return mongo.remove(Query.query(Criteria.where("_id").is(id)), COLLECTION)
         .getDeletedCount() > 0;
   }
@@ -72,6 +82,35 @@ public class MongoScriptStore implements ScriptStore {
   @Override
   public long count() {
     return mongo.getCollection(COLLECTION).countDocuments();
+  }
+
+  public void saveShare(Share share) {
+    mongo.insert(share, SHARES);
+  }
+
+  public Optional<Share> share(String token) {
+    return Optional.ofNullable(mongo.findById(token, Share.class, SHARES));
+  }
+
+  public void rememberMessage(String id, int messageId) {
+    mongo.save(new Document("_id", id).append("messageId", messageId), MESSAGES);
+  }
+
+  public Integer originalMessage(String id) {
+    Document doc = mongo.findById(id, Document.class, MESSAGES);
+    return doc == null ? null : doc.getInteger("messageId");
+  }
+
+  public void archive(Deleted entry) {
+    mongo.save(entry, TRASH);
+  }
+
+  public List<Deleted> trash(String chatId) {
+    return mongo.find(Query.query(Criteria.where("script.chatId").is(chatId)), Deleted.class, TRASH);
+  }
+
+  public void forget(String id) {
+    mongo.remove(Query.query(Criteria.where("_id").is(id)), TRASH);
   }
 
   static Document toDocument(ScriptRecord r) {

@@ -360,9 +360,10 @@ public class ApiController {
                                      @PathVariable String id) {
     LoadedScript script = find(id);
     requireManage(user, script);
-    if (runtime.delete(id)) {
-      notifier.notify(user, script, WebChangeNotifier.Change.DELETED);
+    if (views.archive(script, user.id()).isEmpty()) {
+      throw new ApiException(HttpStatus.CONFLICT, "Скрипт изменился. Обновите страницу.");
     }
+    notifier.notify(user, script, WebChangeNotifier.Change.DELETED);
     return ResponseEntity.noContent().build();
   }
 
