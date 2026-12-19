@@ -21,6 +21,12 @@ const message = {
   sticker: ['p', '{fileId, emoji, set}|null', 'Стикер'],
   dice: ['p', '{emoji, value}|null', 'Кубик / дартс'],
   photo: ['p', 'string|null', 'file id фото'],
+  file: ['p', 'Attachment|null', 'Вложение: документ, аудио, голосовое, видео, фото'],
+  document: ['p', 'Attachment|null', 'Документ'],
+  audio: ['p', 'Attachment|null', 'Аудио'],
+  voice: ['p', 'Attachment|null', 'Голосовое'],
+  video: ['p', 'Attachment|null', 'Видео'],
+  caption: ['p', 'string', 'Подпись к медиа'],
   isForward: ['p', 'boolean', 'Пересланное'],
   members: ['p', 'User[]', 'Новые участники (on.join)'],
   left: ['p', 'User|null', 'Вышедший участник (on.leave)'],
@@ -32,6 +38,10 @@ const message = {
   reply: ['f', sendOpts, 'Ответить на сообщение'],
   replyPhoto: ['f', '(url, caption, opts)', 'Ответить фото'],
   replySticker: ['f', '(fileId)', 'Ответить стикером'],
+  replyVoice: ['f', '(file, caption, opts)', 'Ответить голосовым'],
+  replyAudio: ['f', '(file, caption, opts)', 'Ответить аудио'],
+  replyDocument: ['f', '(file, caption, opts)', 'Ответить файлом'],
+  replyVideo: ['f', '(file, caption, opts)', 'Ответить видео'],
   edit: ['f', sendOpts, 'Изменить (только сообщения бота)'],
   delete: ['f', '()', 'Удалить сообщение'],
   forward: ['f', '(chatId?)', 'Переслать'],
@@ -46,6 +56,7 @@ const chat = {
   sendAnimation: ['f', '(url, caption, opts)', 'Отправить GIF'],
   sendDocument: ['f', '(url, caption, opts)', 'Отправить файл'],
   sendAudio: ['f', '(url, caption, opts)', 'Отправить аудио'],
+  sendVoice: ['f', '(file, caption, opts)', 'Отправить голосовое (OGG/Opus)'],
   sendSticker: ['f', '(fileId, opts)', 'Отправить стикер'],
   sendRandomSticker: ['f', '(setName, emoji?)', 'Случайный стикер из набора'],
   sendDice: ['f', "('🎲'|'🎯'|'🏀'|'⚽'|'🎳'|'🎰')", 'Бросить кубик'],
@@ -64,6 +75,25 @@ const callback = {
   answer: ['f', '(text?, {alert})', 'Ответ на нажатие (всплывашка)'],
   id: ['p', 'string', 'ID нажатия'],
 };
+
+const fileObject = {
+  name: ['p', 'string', 'Имя файла'],
+  mimeType: ['p', 'string', 'MIME-тип'],
+  size: ['p', 'number', 'Размер в байтах'],
+  ext: ['p', 'string', 'Расширение без точки'],
+  text: ['f', '()', 'Содержимое как текст (≤ 1 МБ)'],
+  base64: ['f', '()', 'Содержимое в base64 (≤ 3 МБ)'],
+  toVoice: ['f', '()', 'Сконвертировать в голосовое'],
+  toMp3: ['f', '()', 'Сконвертировать в MP3'],
+  convert: ['f', "('voice'|'mp3')", 'Сконвертировать'],
+};
+
+const attachment = Object.assign({}, fileObject, {
+  kind: ['p', "'document'|'audio'|'voice'|'video'|'photo'…", 'Тип вложения'],
+  fileId: ['p', 'string', 'Telegram file id'],
+  duration: ['p', 'number|null', 'Длительность, с'],
+  download: ['f', '()', 'Скачать → файл'],
+});
 
 const response = {
   status: ['p', 'number', 'HTTP статус'],
@@ -93,6 +123,8 @@ export const JS = {
     random: ['f', '(min, max)', 'Случайное целое'],
     pick: ['f', '(array)', 'Случайный элемент'],
     log: ['f', '(...values)', 'Отладочный вывод'],
+    files: ['p', 'Files', 'Скачивание и создание файлов'],
+    media: ['p', 'Media', 'Конвертация аудио'],
     JSON: ['p', 'JSON', ''],
     Math: ['p', 'Math', ''],
     Date: ['p', 'Date', ''],
@@ -107,6 +139,7 @@ export const JS = {
       message: ['f', '(filter?, m => {})', 'Любое сообщение'],
       sticker: ['f', "(emoji|set?, m => {})", 'Стикер'],
       dice: ['f', "(emoji?, m => {})", 'Кубик / дартс'],
+      file: ['f', "('wav'|'audio/*'|'voice'?, m => {})", 'Присланный файл'],
       join: ['f', '(m => {})', 'Новые участники'],
       leave: ['f', '(m => {})', 'Участник вышел'],
       callback: ['f', "('prefix:', q => {})", 'Нажатие инлайн-кнопки'],
@@ -139,7 +172,16 @@ export const JS = {
       today: ['f', '(tz)', "'yyyy-MM-dd'"],
     },
     html: { escape: ['f', '(text)', 'Экранировать для HTML'] },
-    message, user, callback, response,
+    files: {
+      download: ['f', '(m.file | fileId)', 'Скачать файл (≤ 20 МБ)'],
+      fromText: ['f', "(text, 'name.txt', mime?)", 'Создать файл из текста'],
+    },
+    media: {
+      toVoice: ['f', '(file)', 'В голосовое (OGG/Opus)'],
+      toMp3: ['f', '(file)', 'В MP3'],
+      convert: ['f', "(file, 'voice'|'mp3')", 'Сконвертировать'],
+    },
+    message, user, callback, response, attachment, fileObject,
     JSON: { parse: ['f', '(text)', ''], stringify: ['f', '(value, null, 2)', ''] },
     Math: { floor: ['f', '(x)', ''], round: ['f', '(x)', ''], max: ['f', '(...x)', ''], min: ['f', '(...x)', ''], abs: ['f', '(x)', ''] },
   },
@@ -149,6 +191,8 @@ export const JS = {
     q: 'callback', query: 'callback', cb: 'callback',
     r: 'response', res: 'response', resp: 'response', response: 'response',
     from: 'user', u: 'user', user: 'user', left: 'user',
+    file: 'attachment', document: 'attachment', audio: 'attachment', voice: 'attachment', video: 'attachment',
+    f: 'fileObject', converted: 'fileObject',
   },
   snippets: [
     ['on.text', "on.text('привет', m => {\n  m.reply('И тебе привет!')\n})", 'Ответ на фразу'],
@@ -157,6 +201,7 @@ export const JS = {
     ['cron', "cron('0 9 * * *', () => {\n  chat.send('Доброе утро!')\n}, {tz: 'Europe/Moscow'})", 'Расписание'],
     ['every', "every('1h', () => {\n  \n})", 'Периодически'],
     ['http.get', "const r = http.get('https://')\nif (!r.ok) return m.reply('Ошибка сервиса')\nconst data = r.json()", 'HTTP запрос'],
+    ['on.file', "on.file('wav', m => {\n  m.replyVoice(m.file.toVoice())\n})", 'WAV → голосовое'],
     ['buttons', "{buttons: [[{text: '👍', data: 'vote:yes'}, {text: '👎', data: 'vote:no'}]]}", 'Кнопки'],
   ],
 };

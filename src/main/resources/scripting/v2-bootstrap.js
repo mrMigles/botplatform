@@ -77,16 +77,120 @@
     });
   }
 
+  // ---- files: the bytes stay in the host, scripts hold frozen objects mapped to handles
+  const held = new WeakMap();
+  const EXT_BY_MIME = {
+    'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/wave': 'wav', 'audio/vnd.wave': 'wav',
+    'audio/ogg': 'ogg', 'audio/opus': 'opus', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3',
+    'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/flac': 'flac',
+    'audio/x-flac': 'flac', 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov',
+    'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp',
+    'application/pdf': 'pdf', 'text/plain': 'txt', 'application/json': 'json', 'text/csv': 'csv'
+  };
+
+  function extOf(name, mime) {
+    const m = /\.([A-Za-z0-9]{1,8})$/.exec(name || '');
+    if (m) return m[1].toLowerCase();
+    return EXT_BY_MIME[String(mime || '').toLowerCase()] || '';
+  }
+
+  function fileData(json) {
+    const info = JSON.parse(json);
+    const handle = info.handle;
+    const f = {
+      name: info.name, mimeType: info.mimeType, size: info.size, ext: extOf(info.name, info.mimeType),
+      text: () => host.fileText(handle),
+      base64: () => host.fileBase64(handle),
+      convert: target => fileData(host.mediaConvert(handle, str(target))),
+      toVoice: () => fileData(host.mediaConvert(handle, 'voice')),
+      toMp3: () => fileData(host.mediaConvert(handle, 'mp3'))
+    };
+    Object.freeze(f);
+    held.set(f, handle);
+    return f;
+  }
+
+  // what a script may pass as a file: downloaded/converted file, an attachment or a file id
+  function toFile(src) {
+    if (src !== null && typeof src === 'object') {
+      if (held.has(src)) return src;
+      if (src.fileId) return files.download(src);
+    }
+    if (typeof src === 'string' && src) return files.download(src);
+    throw new TypeError('Нужен файл: m.file, результат files.download / media.toVoice или file id');
+  }
+
+  const DEFAULT_NAME = { voice: 'voice.ogg', photo: 'photo.jpg', video_note: 'video.mp4', video: 'video.mp4',
+    animation: 'animation.mp4', audio: 'audio', document: 'file' };
+
+  function attachment(kind, raw) {
+    if (!raw || !raw.file_id) return null;
+    const mimeType = raw.mime_type || (kind === 'photo' ? 'image/jpeg' : kind === 'voice' ? 'audio/ogg'
+      : kind === 'video_note' ? 'video/mp4' : null);
+    let name = raw.file_name || DEFAULT_NAME[kind] || 'file';
+    if (!/\.[A-Za-z0-9]{1,8}$/.test(name) && EXT_BY_MIME[mimeType]) name += '.' + EXT_BY_MIME[mimeType];
+    const a = {
+      kind: kind === 'video_note' ? 'videoNote' : kind,
+      fileId: raw.file_id, uniqueId: raw.file_unique_id || null, name, mimeType,
+      ext: extOf(name, mimeType), size: raw.file_size || null,
+      duration: raw.duration === undefined ? null : raw.duration,
+      width: raw.width || null, height: raw.height || null,
+      title: raw.title || null, performer: raw.performer || null
+    };
+    a.download = () => files.download(a);
+    a.toVoice = () => files.download(a).toVoice();
+    a.toMp3 = () => files.download(a).toMp3();
+    return Object.freeze(a);
+  }
+
+  function attachments(raw) {
+    const photo = raw.photo && raw.photo.length ? raw.photo[raw.photo.length - 1] : null;
+    return {
+      animation: attachment('animation', raw.animation),
+      document: raw.animation ? null : attachment('document', raw.document),
+      audio: attachment('audio', raw.audio),
+      voice: attachment('voice', raw.voice),
+      video: attachment('video', raw.video),
+      videoNote: attachment('video_note', raw.video_note),
+      photoFile: attachment('photo', photo)
+    };
+  }
+
+  function mediaSend(kind, id, src, caption, o) {
+    if (src !== null && typeof src === 'object') {
+      if (held.has(src)) return host.sendFile(kind, id, held.get(src), str(caption), options(o));
+      if (src.fileId) return host.sendMedia(kind, id, String(src.fileId), str(caption), options(o));
+      throw new TypeError('Нужен URL, file id, m.file или файл из files.download / media.toVoice');
+    }
+    return host.sendMedia(kind, id, str(src), str(caption), options(o));
+  }
+
+  const files = Object.freeze({
+    download(src, name) {
+      if (src !== null && typeof src === 'object' && held.has(src)) return src;
+      const a = (src !== null && typeof src === 'object') ? src : { fileId: str(src) };
+      return fileData(host.fileDownload(str(a.fileId), str(name || a.name), str(a.mimeType)));
+    },
+    fromText: (text, name, mimeType) => fileData(host.fileFromText(str(text), str(name || 'file.txt'), str(mimeType)))
+  });
+
+  const media = Object.freeze({
+    convert: (src, target) => toFile(src).convert(target),
+    toVoice: src => toFile(src).toVoice(),
+    toMp3: src => toFile(src).toMp3()
+  });
+
   function chatApi(id) {
     id = String(id);
     return Object.freeze({
       id,
       send: (text, o) => host.send(id, str(text), options(o)),
-      sendPhoto: (url, caption, o) => host.sendMedia('photo', id, str(url), str(caption), options(o)),
-      sendVideo: (url, caption, o) => host.sendMedia('video', id, str(url), str(caption), options(o)),
-      sendAnimation: (url, caption, o) => host.sendMedia('animation', id, str(url), str(caption), options(o)),
-      sendDocument: (url, caption, o) => host.sendMedia('document', id, str(url), str(caption), options(o)),
-      sendAudio: (url, caption, o) => host.sendMedia('audio', id, str(url), str(caption), options(o)),
+      sendPhoto: (src, caption, o) => mediaSend('photo', id, src, caption, o),
+      sendVideo: (src, caption, o) => mediaSend('video', id, src, caption, o),
+      sendAnimation: (src, caption, o) => mediaSend('animation', id, src, caption, o),
+      sendDocument: (src, caption, o) => mediaSend('document', id, src, caption, o),
+      sendAudio: (src, caption, o) => mediaSend('audio', id, src, caption, o),
+      sendVoice: (src, caption, o) => mediaSend('voice', id, src, caption, o),
       sendSticker: (fileId, o) => host.sendSticker(id, str(fileId), options(o)),
       sendRandomSticker: (set, emoji, o) => host.sendRandomSticker(id, str(set), str(emoji), options(o)),
       sendDice: (emoji, o) => host.sendDice(id, str(emoji || '🎲'), options(o)),
@@ -103,6 +207,8 @@
     const chatId = String(raw.chat ? raw.chat.id : host.chatId());
     const target = chatApi(chatId);
     const photo = raw.photo && raw.photo.length ? raw.photo[raw.photo.length - 1].file_id : null;
+    const found = attachments(raw);
+    const replyOpts = o => Object.assign({}, o || {}, { replyTo: raw.message_id });
     const m = {
       id: raw.message_id,
       text: raw.text || '',
@@ -116,6 +222,11 @@
       sticker: raw.sticker ? Object.freeze({ fileId: raw.sticker.file_id, emoji: raw.sticker.emoji || '', set: raw.sticker.set_name || '' }) : null,
       dice: raw.dice ? Object.freeze({ emoji: raw.dice.emoji, value: raw.dice.value }) : null,
       photo,
+      document: found.document, audio: found.audio, voice: found.voice, video: found.video,
+      videoNote: found.videoNote, animation: found.animation,
+      file: found.animation || found.document || found.audio || found.voice || found.video
+        || found.videoNote || found.photoFile || null,
+      caption: raw.caption || '',
       isForward: !!(raw.forward_from || raw.forward_sender_name || raw.forward_from_chat || raw.forward_origin),
       members: (raw.new_chat_members || []).map(user),
       left: user(raw.left_chat_member),
@@ -123,6 +234,10 @@
       reply: (text, o) => target.send(text, Object.assign({}, o || {}, { replyTo: raw.message_id })),
       replyPhoto: (url, caption, o) => target.sendPhoto(url, caption, Object.assign({}, o || {}, { replyTo: raw.message_id })),
       replySticker: (fileId, o) => target.sendSticker(fileId, Object.assign({}, o || {}, { replyTo: raw.message_id })),
+      replyVoice: (src, caption, o) => target.sendVoice(src, caption, replyOpts(o)),
+      replyAudio: (src, caption, o) => target.sendAudio(src, caption, replyOpts(o)),
+      replyDocument: (src, caption, o) => target.sendDocument(src, caption, replyOpts(o)),
+      replyVideo: (src, caption, o) => target.sendVideo(src, caption, replyOpts(o)),
       edit: (text, o) => target.edit(raw.message_id, text, o),
       delete: () => target.delete(raw.message_id),
       forward: toChatId => target.forward(raw.message_id, toChatId),
@@ -186,6 +301,20 @@
     }
     const expected = String(pattern).trim().toLowerCase();
     return text => text.trim().toLowerCase() === expected ? [text] : null;
+  }
+
+  // on.file filters: 'wav', ['wav', 'mp3'], '.mp3', 'audio/*', 'audio/x-wav', 'voice', 'document'
+  function fileFilter(filter) {
+    if (filter === null || filter === undefined) return () => true;
+    if (typeof filter === 'function') throw new TypeError('on.file: фильтр — расширение, MIME-тип или тип файла, например on.file(\'wav\', m => ...)');
+    const list = (Array.isArray(filter) ? filter : [filter]).map(f => String(f).trim().toLowerCase().replace(/^\./, ''));
+    return f => list.some(item => {
+      if (item.includes('/')) {
+        const mime = String(f.mimeType || '').toLowerCase();
+        return item.endsWith('/*') ? mime.startsWith(item.slice(0, -1)) : mime === item;
+      }
+      return item === f.ext || item === f.kind.toLowerCase() || (item === 'video_note' && f.kind === 'videoNote');
+    });
   }
 
   function parseCommand(text, bot) {
@@ -254,6 +383,17 @@
         if (ev.kind !== 'message' || !ev.message.dice) return null;
         if (filter && filter !== ev.message.dice.emoji) return null;
         return message(ev.message);
+      }, fn, o);
+    },
+    file(filterOrHandler, handlerOrOptions, maybeOptions) {
+      let filter = null, fn = filterOrHandler, o = handlerOrOptions;
+      if (typeof handlerOrOptions === 'function') { filter = filterOrHandler; fn = handlerOrOptions; o = maybeOptions; }
+      const accepts = fileFilter(filter);
+      register('file', filter === null ? '' : String(filter), ev => {
+        if (ev.kind !== 'message') return null;
+        const m = message(ev.message);
+        if (!m.file || !accepts(m.file)) return null;
+        return m;
       }, fn, o);
     },
     join(fn, o) {
@@ -377,7 +517,7 @@
 
   const bot = Object.freeze({ chat: id => chatApi(id), username: host.botUsername() });
 
-  const api = { on, every, cron, setup, http, store, secrets, time, html, random, pick, log, bot,
+  const api = { on, every, cron, setup, http, store, secrets, time, html, random, pick, log, bot, files, media,
     chat: chatApi(host.chatId()), console: Object.freeze({ log, info: log, warn: log, error: log }) };
   for (const name of Object.keys(api)) {
     Object.defineProperty(globalThis, name, { value: api[name], writable: false, configurable: false, enumerable: false });

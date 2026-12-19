@@ -44,6 +44,17 @@ public final class JsHost {
 
   static final ObjectMapper JSON = new ObjectMapper();
   private static final int MAX_LOG_LINES = 50;
+  /** Bot API getFile limit. */
+  static final long MAX_FILE_BYTES = 20L * 1024 * 1024;
+  /** All files one execution may hold in memory (downloaded, converted, generated). */
+  static final long MAX_FILES_TOTAL = 60L * 1024 * 1024;
+  static final int MAX_FILES = 10;
+  private static final java.util.Set<String> FILE_KINDS = java.util.Set.of("document", "audio",
+      "voice", "photo", "video", "animation");
+
+  /** A file held by the host for the current execution; scripts only see its handle. */
+  record Blob(byte[] data, String name, String mimeType) {
+  }
 
   private final ScriptServices services;
   private final HttpExecutor http;
@@ -59,6 +70,8 @@ public final class JsHost {
   private final List<Registration> registrations = new ArrayList<>();
   private final List<Schedule> schedules = new ArrayList<>();
   private final List<String> logs = new ArrayList<>();
+  private final List<Blob> files = new ArrayList<>();
+  private long filesBytes;
   private Integer order;
   private String phase = "register";
   private int actions;
@@ -164,6 +177,18 @@ public final class JsHost {
     action("Отправка медиа", chat, false);
     return SentMessages.sent(chat, gateway.sendMedia(kind, chat, url, caption,
         options(optionsJson)));
+  }
+
+  @HostAccess.Export
+  public int sendFile(String kind, String chat, int handle, String caption, String optionsJson)
+      throws Exception {
+    if (!FILE_KINDS.contains(kind)) {
+      throw new IllegalArgumentException("Неизвестный тип медиа: " + kind);
+    }
+    action("Отправка файлов", chat, false);
+    Blob blob = blob(handle);
+    return SentMessages.sent(chat, gateway.sendFile(kind, chat, blob.data(), blob.name(),
+        caption, options(optionsJson)));
   }
 
   @HostAccess.Export
@@ -393,6 +418,100 @@ public final class JsHost {
   public String xpath(String html, String expression) {
     List<Element> nodes = Xsoup.compile(expression).evaluate(Jsoup.parse(html)).getElements();
     return nodes == null || nodes.isEmpty() ? null : nodes.get(0).text();
+  }
+
+  // ------------------------------------------------------------ files & media
+
+  private Blob blob(int handle) {
+    if (handle < 0 || handle >= files.size()) {
+      throw new IllegalArgumentException("Файл не найден: передайте объект из files.download, "
+          + "files.fromText или media.convert");
+    }
+    return files.get(handle);
+  }
+
+  private String keep(byte[] data, String name, String mimeType) throws Exception {
+    if (files.size() >= MAX_FILES) {
+      throw new ScriptLimitException("Не больше " + MAX_FILES + " файлов за одно выполнение");
+    }
+    if (data.length > MAX_FILE_BYTES) {
+      throw new ScriptLimitException("Файл больше " + MAX_FILE_BYTES / (1024 * 1024) + " МБ");
+    }
+    if (filesBytes + data.length > MAX_FILES_TOTAL) {
+      throw new ScriptLimitException("Слишком много данных в файлах за одно выполнение");
+    }
+    filesBytes += data.length;
+    files.add(new Blob(data, name, mimeType));
+    Map<String, Object> info = new LinkedHashMap<>();
+    info.put("handle", files.size() - 1);
+    info.put("name", name);
+    info.put("mimeType", mimeType);
+    info.put("size", data.length);
+    return JSON.writeValueAsString(info);
+  }
+
+  static String safeName(String name, String fallback) {
+    String clean = name == null ? "" : name.replaceAll("[\\\\/\\x00-\\x1f\"]", "_").strip();
+    if (clean.isEmpty()) {
+      clean = fallback;
+    }
+    return clean.length() > 100 ? clean.substring(clean.length() - 100) : clean;
+  }
+
+  static String withExtension(String name, String extension) {
+    int dot = name.lastIndexOf('.');
+    String base = dot > 0 ? name.substring(0, dot) : name;
+    return base + "." + extension;
+  }
+
+  /** Downloads a file of the current update (or any file id the bot can see). */
+  @HostAccess.Export
+  public String fileDownload(String fileId, String name, String mimeType) throws Exception {
+    action("Скачивание файлов", null, false);
+    if (fileId == null || fileId.isBlank()) {
+      throw new IllegalArgumentException("files.download: нет file id");
+    }
+    byte[] data = gateway.download(fileId, MAX_FILE_BYTES);
+    return keep(data, safeName(name, "file"), mimeType == null || mimeType.isBlank()
+        ? "application/octet-stream" : mimeType);
+  }
+
+  @HostAccess.Export
+  public String fileFromText(String text, String name, String mimeType) throws Exception {
+    requireHandle("Создание файлов");
+    return keep(text.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+        safeName(name, "file.txt"), mimeType == null || mimeType.isBlank()
+            ? "text/plain" : mimeType);
+  }
+
+  @HostAccess.Export
+  public String fileText(int handle) {
+    requireHandle("Чтение файлов");
+    byte[] data = blob(handle).data();
+    if (data.length > 1_000_000) {
+      throw new ScriptLimitException("file.text(): файл больше 1 МБ");
+    }
+    return new String(data, java.nio.charset.StandardCharsets.UTF_8);
+  }
+
+  @HostAccess.Export
+  public String fileBase64(int handle) {
+    requireHandle("Чтение файлов");
+    byte[] data = blob(handle).data();
+    if (data.length > 3_000_000) {
+      throw new ScriptLimitException("file.base64(): файл больше 3 МБ");
+    }
+    return java.util.Base64.getEncoder().encodeToString(data);
+  }
+
+  /** Converts a held file: {@code voice} (OGG/Opus voice message) or {@code mp3}. */
+  @HostAccess.Export
+  public String mediaConvert(int handle, String target) throws Exception {
+    action("Конвертация медиа", null, false);
+    Blob blob = blob(handle);
+    var result = gateway.convert(blob.data(), target);
+    return keep(result.data(), withExtension(blob.name(), result.extension()),
+        result.mimeType());
   }
 
   @HostAccess.Export

@@ -1,7 +1,9 @@
 package ru.holyway.botplatform.scripting.engine.js;
 
 import org.apache.commons.lang3.StringUtils;
+import org.telegram.telegrambots.bots.DefaultAbsSender;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
+import org.telegram.telegrambots.meta.api.methods.GetFile;
 import org.telegram.telegrambots.meta.api.methods.ForwardMessage;
 import org.telegram.telegrambots.meta.api.methods.groupadministration.SetChatTitle;
 import org.telegram.telegrambots.meta.api.methods.pinnedmessages.PinChatMessage;
@@ -9,12 +11,17 @@ import org.telegram.telegrambots.meta.api.methods.send.*;
 import org.telegram.telegrambots.meta.api.methods.stickers.GetStickerSet;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.DeleteMessage;
 import org.telegram.telegrambots.meta.api.methods.updatingmessages.EditMessageText;
+import org.telegram.telegrambots.meta.api.objects.File;
 import org.telegram.telegrambots.meta.api.objects.InputFile;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.InlineKeyboardMarkup;
 import org.telegram.telegrambots.meta.api.objects.replykeyboard.buttons.InlineKeyboardButton;
 import org.telegram.telegrambots.meta.api.objects.stickers.Sticker;
 import org.telegram.telegrambots.meta.bots.AbsSender;
 import org.telegram.telegrambots.meta.exceptions.TelegramApiException;
+import ru.holyway.botplatform.scripting.media.MediaConverter;
+
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,9 +30,15 @@ import java.util.concurrent.ThreadLocalRandom;
 public class TelegramChatGateway implements ChatGateway {
 
   private final AbsSender sender;
+  private final MediaConverter converter;
 
   public TelegramChatGateway(AbsSender sender) {
+    this(sender, null);
+  }
+
+  public TelegramChatGateway(AbsSender sender, MediaConverter converter) {
     this.sender = sender;
+    this.converter = converter;
   }
 
   static InlineKeyboardMarkup keyboard(SendOptions o) {
@@ -65,7 +78,17 @@ public class TelegramChatGateway implements ChatGateway {
   @Override
   public int sendMedia(String kind, String chatId, String url, String caption, SendOptions o)
       throws TelegramApiException {
-    InputFile file = new InputFile(url);
+    return send(kind, chatId, new InputFile(url), caption, o);
+  }
+
+  @Override
+  public int sendFile(String kind, String chatId, byte[] data, String fileName, String caption,
+                      SendOptions o) throws TelegramApiException {
+    return send(kind, chatId, new InputFile(new ByteArrayInputStream(data), fileName), caption, o);
+  }
+
+  private int send(String kind, String chatId, InputFile file, String caption, SendOptions o)
+      throws TelegramApiException {
     String text = StringUtils.isEmpty(caption) ? null : caption;
     return switch (kind) {
       case "photo" -> sender.execute(SendPhoto.builder().chatId(chatId).photo(file).caption(text)
@@ -85,8 +108,37 @@ public class TelegramChatGateway implements ChatGateway {
       case "audio" -> sender.execute(SendAudio.builder().chatId(chatId).audio(file).caption(text)
           .parseMode(o.parseMode()).replyMarkup(keyboard(o)).replyToMessageId(o.replyTo())
           .allowSendingWithoutReply(true).disableNotification(o.silent()).build()).getMessageId();
+      case "voice" -> sender.execute(SendVoice.builder().chatId(chatId).voice(file).caption(text)
+          .parseMode(o.parseMode()).replyMarkup(keyboard(o)).replyToMessageId(o.replyTo())
+          .allowSendingWithoutReply(true).disableNotification(o.silent()).build()).getMessageId();
       default -> throw new IllegalArgumentException("Неизвестный тип медиа: " + kind);
     };
+  }
+
+  @Override
+  public byte[] download(String fileId, long maxBytes) throws Exception {
+    File file = sender.execute(GetFile.builder().fileId(fileId).build());
+    if (file.getFileSize() != null && file.getFileSize() > maxBytes) {
+      throw new IllegalArgumentException("Файл больше " + maxBytes / (1024 * 1024) + " МБ");
+    }
+    if (!(sender instanceof DefaultAbsSender bot)) {
+      throw new IllegalStateException("Скачивание файлов недоступно");
+    }
+    try (InputStream in = bot.downloadFileAsStream(file)) {
+      byte[] data = in.readNBytes((int) Math.min(Integer.MAX_VALUE - 8, maxBytes + 1));
+      if (data.length > maxBytes) {
+        throw new IllegalArgumentException("Файл больше " + maxBytes / (1024 * 1024) + " МБ");
+      }
+      return data;
+    }
+  }
+
+  @Override
+  public MediaConverter.Result convert(byte[] data, String target) throws Exception {
+    if (converter == null) {
+      throw new IllegalStateException("Конвертация аудио недоступна");
+    }
+    return converter.convert(data, target);
   }
 
   @Override

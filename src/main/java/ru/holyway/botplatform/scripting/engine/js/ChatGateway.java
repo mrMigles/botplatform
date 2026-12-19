@@ -22,8 +22,19 @@ public interface ChatGateway {
 
   int send(String chatId, String text, SendOptions options) throws Exception;
 
-  /** kind: photo, video, animation, document, audio. */
+  /** kind: photo, video, animation, document, audio, voice. {@code url}: URL or Telegram file id. */
   int sendMedia(String kind, String chatId, String url, String caption, SendOptions options)
+      throws Exception;
+
+  /** Uploads bytes produced by the script (downloaded, converted or generated file). */
+  int sendFile(String kind, String chatId, byte[] data, String fileName, String caption,
+               SendOptions options) throws Exception;
+
+  /** Downloads a file sent to the chat by its Telegram file id. */
+  byte[] download(String fileId, long maxBytes) throws Exception;
+
+  /** Converts audio, see {@link ru.holyway.botplatform.scripting.media.MediaConverter}. */
+  ru.holyway.botplatform.scripting.media.MediaConverter.Result convert(byte[] data, String target)
       throws Exception;
 
   int sendSticker(String chatId, String fileId, SendOptions options) throws Exception;

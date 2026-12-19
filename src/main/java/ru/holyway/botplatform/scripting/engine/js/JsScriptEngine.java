@@ -21,6 +21,8 @@ import ru.holyway.botplatform.scripting.engine.CompiledScript;
 import ru.holyway.botplatform.scripting.engine.ScheduleSpec;
 import ru.holyway.botplatform.scripting.engine.ScriptCompileException;
 import ru.holyway.botplatform.scripting.engine.ScriptEngine;
+import ru.holyway.botplatform.scripting.media.FfmpegMediaConverter;
+import ru.holyway.botplatform.scripting.media.MediaConverter;
 import ru.holyway.botplatform.storage.ScriptRecord;
 
 import java.io.IOException;
@@ -58,6 +60,7 @@ public class JsScriptEngine implements ScriptEngine {
   private final ZoneId defaultZone;
   private final String botUsername;
   private final JsMemoryGuard memoryGuard = new JsMemoryGuard();
+  private final MediaConverter mediaConverter = FfmpegMediaConverter.fromEnvironment();
   private final ScheduledExecutorService watchdog = Executors.newSingleThreadScheduledExecutor(
       r -> {
         Thread t = new Thread(r, "js-watchdog");
@@ -91,6 +94,10 @@ public class JsScriptEngine implements ScriptEngine {
 
   public String botUsername() {
     return botUsername;
+  }
+
+  public MediaConverter mediaConverter() {
+    return mediaConverter;
   }
 
   public ZoneId defaultZone() {

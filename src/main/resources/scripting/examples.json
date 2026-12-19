@@ -64,6 +64,14 @@
     "source": "on.command('info', m => {\n  if (!m.replyTo) return m.reply('Ответьте командой на сообщение')\n  m.reply('<pre>' + html.escape(JSON.stringify(m.replyTo.raw, null, 2).slice(0, 3500)) + '</pre>', {html: true})\n})"
   },
   {
+    "id": "js-wav-voice",
+    "title": "WAV → голосовое",
+    "description": "Присланный WAV-файл бот пересылает голосовым сообщением",
+    "engine": "js",
+    "category": "Утилиты",
+    "source": "on.file('wav', m => {\n  m.replyVoice(m.file.toVoice())\n})"
+  },
+  {
     "id": "rest-weather",
     "title": "Погода: GET + JSON",
     "description": "/weather Алматы — GET-запрос, разбор JSON, обработка ошибок",
