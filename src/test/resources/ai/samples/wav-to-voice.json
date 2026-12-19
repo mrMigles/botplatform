@@ -1,0 +1,71 @@
+{
+  "feature": "WAV в голосовое",
+  "summary": "Пришлите WAV-файл — бот ответит на него голосовым сообщением.",
+  "scripts": [
+    {
+      "name": "WAV → голосовое",
+      "code": "on.file('wav', m => {\n  const voice = m.file.toVoice()\n  m.replyVoice(voice)\n})"
+    }
+  ],
+  "tests": [
+    {
+      "name": "wav документ",
+      "event": {
+        "type": "message",
+        "document": {
+          "file_name": "запись.wav",
+          "mime_type": "audio/x-wav",
+          "file_id": "F1"
+        }
+      },
+      "expect": {
+        "handled": true,
+        "actions": [
+          {
+            "type": "send_voice",
+            "text_contains": "запись.ogg"
+          }
+        ]
+      }
+    },
+    {
+      "name": "wav без имени",
+      "event": {
+        "type": "message",
+        "document": {
+          "mime_type": "audio/wav"
+        }
+      },
+      "expect": {
+        "actions": [
+          {
+            "type": "send_voice"
+          }
+        ]
+      }
+    },
+    {
+      "name": "mp3 игнорируется",
+      "event": {
+        "type": "message",
+        "audio": {
+          "file_name": "song.mp3"
+        }
+      },
+      "expect": {
+        "handled": false,
+        "no_actions": true
+      }
+    },
+    {
+      "name": "текст игнорируется",
+      "event": {
+        "type": "message",
+        "text": "привет"
+      },
+      "expect": {
+        "handled": false
+      }
+    }
+  ]
+}

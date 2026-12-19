@@ -25,7 +25,7 @@ public class JsCompiledScript implements CompiledScript {
       .setSerializationInclusion(JsonInclude.Include.NON_NULL)
       .disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
   private static final Set<String> MESSAGE_KINDS = Set.of("message", "text", "command", "sticker",
-      "dice", "join", "leave");
+      "dice", "join", "leave", "file");
 
   private final JsScriptEngine engine;
   private final Source source;
@@ -87,7 +87,13 @@ public class JsCompiledScript implements CompiledScript {
         || (kinds.contains("sticker") && m.hasSticker())
         || (kinds.contains("dice") && m.getDice() != null)
         || (kinds.contains("join") && m.getNewChatMembers() != null && !m.getNewChatMembers().isEmpty())
-        || (kinds.contains("leave") && m.getLeftChatMember() != null);
+        || (kinds.contains("leave") && m.getLeftChatMember() != null)
+        || (kinds.contains("file") && hasFile(m));
+  }
+
+  static boolean hasFile(Message m) {
+    return m.hasDocument() || m.hasAudio() || m.hasVoice() || m.hasVideo() || m.hasVideoNote()
+        || m.hasAnimation() || m.hasPhoto();
   }
 
   @Override
@@ -95,8 +101,8 @@ public class JsCompiledScript implements CompiledScript {
     if (!mayHandle(event)) {
       return HandleResult.SKIPPED;
     }
-    return run(event, services, record, new TelegramChatGateway(event.entity().getSender()),
-        (method, url, headers, body) -> services.http().execute(method, url, headers, body)).result();
+    return run(event, services, record, new TelegramChatGateway(event.entity().getSender(), engine.mediaConverter()),
+        call -> services.http().execute(call)).result();
   }
 
   /** Result of one sandbox run, with the script's log lines (used by the AI test harness). */
@@ -128,8 +134,8 @@ public class JsCompiledScript implements CompiledScript {
   public void runSchedule(int index, ScriptEvent event, ScriptServices services,
                           ScriptRecord record) {
     runSchedule(index, event, services, record,
-        new TelegramChatGateway(event.entity().getSender()),
-        (method, url, headers, body) -> services.http().execute(method, url, headers, body));
+        new TelegramChatGateway(event.entity().getSender(), engine.mediaConverter()),
+        call -> services.http().execute(call));
   }
 
   public List<String> runSchedule(int index, ScriptEvent event, ScriptServices services,

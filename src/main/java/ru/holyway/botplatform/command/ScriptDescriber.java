@@ -141,6 +141,7 @@ public final class ScriptDescriber {
           case "dice" -> result.add(detail.isEmpty() ? "бросок кубика" : "бросок " + detail);
           case "join" -> result.add("вход в чат");
           case "leave" -> result.add("выход из чата");
+          case "file" -> result.add(detail.isEmpty() ? "файл" : "файл " + detail);
           default -> result.add(reg.kind());
         }
       }

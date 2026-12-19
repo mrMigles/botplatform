@@ -318,7 +318,7 @@ public class ApiController {
     ScriptRecord record = new ScriptRecord("playground", chatId, ScriptRecord.ENGINE_JS,
         body.source(), user.id(), null, null, true, "web", Instant.now(), Instant.now());
     RecordingChatGateway gateway = new RecordingChatGateway();
-    JsHost.HttpExecutor executor = (m, u, h, b) -> http.execute(m, u, h, b);
+    JsHost.HttpExecutor executor = http::execute;
     JsonNode event = body.event() == null ? JSON.createObjectNode() : body.event();
     String type = event.path("type").asText("message");
     long start = System.nanoTime();

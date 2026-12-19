@@ -1,0 +1,82 @@
+{
+  "feature": "Озвучка текста",
+  "summary": "/say текст — бот озвучит текст и пришлёт голосовое.",
+  "scripts": [
+    {
+      "name": "Озвучка",
+      "code": "on.command('say', m => {\n  if (!m.args) return m.reply('Напишите: /say текст')\n  const r = http.get('https://tts.example.com/api?text=' + encodeURIComponent(m.args), {file: true})\n  if (!r.ok) return m.reply('Сервис озвучки недоступен')\n  m.replyVoice(r.file().toVoice())\n})"
+    }
+  ],
+  "tests": [
+    {
+      "name": "озвучка",
+      "event": {
+        "type": "message",
+        "text": "/say привет"
+      },
+      "http": [
+        {
+          "url_contains": "tts.example.com",
+          "status": 200,
+          "body": "ID3...",
+          "content_type": "audio/mpeg"
+        }
+      ],
+      "expect": {
+        "actions": [
+          {
+            "type": "send_voice",
+            "text_contains": "api.ogg"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ошибка сервиса",
+      "event": {
+        "type": "message",
+        "text": "/say привет"
+      },
+      "http": [
+        {
+          "url_contains": "tts.example.com",
+          "status": 500,
+          "body": "err"
+        }
+      ],
+      "expect": {
+        "actions": [
+          {
+            "type": "send",
+            "text_contains": "недоступен"
+          }
+        ]
+      }
+    },
+    {
+      "name": "без текста",
+      "event": {
+        "type": "message",
+        "text": "/say"
+      },
+      "expect": {
+        "actions": [
+          {
+            "type": "send",
+            "text_contains": "/say текст"
+          }
+        ]
+      }
+    },
+    {
+      "name": "чужое сообщение",
+      "event": {
+        "type": "message",
+        "text": "привет"
+      },
+      "expect": {
+        "handled": false
+      }
+    }
+  ]
+}

@@ -14,6 +14,9 @@ import org.apache.hc.client5.http.ssl.SSLConnectionSocketFactoryBuilder;
 import org.apache.hc.core5.http.ContentType;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpEntity;
+import org.apache.hc.client5.http.entity.mime.HttpMultipartMode;
+import org.apache.hc.client5.http.entity.mime.MultipartEntityBuilder;
+import org.apache.hc.core5.http.io.entity.ByteArrayEntity;
 import org.apache.hc.core5.http.io.entity.StringEntity;
 import org.apache.hc.core5.ssl.SSLContexts;
 import org.apache.hc.core5.util.Timeout;
@@ -42,15 +45,47 @@ import java.util.Map;
  */
 public class ScriptHttpClient implements Closeable {
 
-  public record HttpResult(int status, String body, Map<String, String> headers) {
+  /** Response: {@code bytes} is the raw body, {@code body} the decoded text (lazy for files). */
+  public record HttpResult(int status, String body, Map<String, String> headers, byte[] bytes) {
+
+    public HttpResult(int status, String body, Map<String, String> headers) {
+      this(status, body, headers, body == null ? new byte[0]
+          : body.getBytes(StandardCharsets.UTF_8));
+    }
 
     public boolean ok() {
       return status >= 200 && status < 300;
     }
   }
 
+  /** A multipart/form-data field: text ({@code value}) or a file ({@code data}). */
+  public record Part(String name, String value, byte[] data, String fileName, String contentType) {
+  }
+
+  /**
+   * One request of a script.
+   *
+   * @param body     text body or null
+   * @param rawBody  binary body (a file) or null; wins over {@code body}
+   * @param parts    multipart/form-data fields or null; wins over both bodies
+   * @param maxBytes response size limit, 0 for the configured default
+   */
+  public record Call(String method, String url, Map<String, String> headers, String body,
+                     byte[] rawBody, List<Part> parts, long maxBytes) {
+
+    public static Call text(String method, String url, Map<String, String> headers,
+                            String body) {
+      return new Call(method, url, headers, body, null, null, 0);
+    }
+
+    /** Short description for logs and tests. */
+    public String describe() {
+      return method + " " + url;
+    }
+  }
+
   private final CloseableHttpClient client;
-  private final int maxResponseBytes;
+  private final long maxResponseBytes;
 
   public ScriptHttpClient(BotProperties.Http settings) {
     this.maxResponseBytes = settings.maxResponseBytes();
@@ -89,14 +124,19 @@ public class ScriptHttpClient implements Closeable {
    */
   public HttpResult execute(String method, String url, Map<String, String> headers, String body)
       throws IOException {
+    return execute(Call.text(method, url, headers, body));
+  }
+
+  public HttpResult execute(Call call) throws IOException {
+    String url = call.url();
     URI uri = URI.create(url.trim());
     if (uri.getScheme() == null || !(uri.getScheme().equalsIgnoreCase("http")
         || uri.getScheme().equalsIgnoreCase("https"))) {
       throw new IllegalArgumentException("Поддерживаются только http(s) адреса: " + url);
     }
-    HttpUriRequestBase request = new HttpUriRequestBase(method.toUpperCase(), uri);
+    HttpUriRequestBase request = new HttpUriRequestBase(call.method().toUpperCase(), uri);
     String contentType = null;
-    for (Map.Entry<String, String> header : headers.entrySet()) {
+    for (Map.Entry<String, String> header : call.headers().entrySet()) {
       if (header.getValue() == null) {
         continue;
       }
@@ -106,45 +146,72 @@ public class ScriptHttpClient implements Closeable {
         request.addHeader(header.getKey(), header.getValue());
       }
     }
-    if (body != null) {
+    if (call.parts() != null) {
+      // the boundary is generated: a Content-Type header of the script would break it
+      MultipartEntityBuilder form = MultipartEntityBuilder.create()
+          .setContentType(ContentType.create("multipart/form-data"))
+          .setMode(HttpMultipartMode.LEGACY)
+          .setCharset(StandardCharsets.UTF_8);
+      for (Part part : call.parts()) {
+        if (part.data() != null) {
+          form.addBinaryBody(part.name(), part.data(), part.contentType() == null
+              ? ContentType.APPLICATION_OCTET_STREAM : ContentType.parseLenient(part.contentType()),
+              part.fileName());
+        } else {
+          form.addTextBody(part.name(), part.value() == null ? "" : part.value(),
+              ContentType.TEXT_PLAIN.withCharset(StandardCharsets.UTF_8));
+        }
+      }
+      request.setEntity(form.build());
+    } else if (call.rawBody() != null) {
+      request.setEntity(new ByteArrayEntity(call.rawBody(), contentType != null
+          ? ContentType.parseLenient(contentType) : ContentType.APPLICATION_OCTET_STREAM));
+    } else if (call.body() != null) {
       ContentType type = contentType != null ? ContentType.parseLenient(contentType)
           : ContentType.TEXT_PLAIN.withCharset(StandardCharsets.UTF_8);
       if (type.getCharset() == null) {
         type = type.withCharset(StandardCharsets.UTF_8);
       }
-      request.setEntity(new StringEntity(body, type));
+      request.setEntity(new StringEntity(call.body(), type));
     } else if (contentType != null) {
       request.addHeader("Content-Type", contentType);
     }
+    long limit = call.maxBytes() > 0 ? call.maxBytes() : maxResponseBytes;
     return client.execute(request, response -> {
       Map<String, String> responseHeaders = new LinkedHashMap<>();
       for (Header h : response.getHeaders()) {
         responseHeaders.merge(h.getName().toLowerCase(), h.getValue(), (a, b) -> a + ", " + b);
       }
-      return new HttpResult(response.getCode(), read(response.getEntity()), responseHeaders);
+      byte[] bytes = read(response.getEntity(), limit);
+      // a downloaded file is not decoded: the text is built only if the script asks for it
+      String text = call.maxBytes() > 0 ? null : new String(bytes, charset(response.getEntity()));
+      return new HttpResult(response.getCode(), text, responseHeaders, bytes);
     });
   }
 
-  private String read(HttpEntity entity) throws IOException {
+  private static Charset charset(HttpEntity entity) {
     if (entity == null) {
-      return "";
+      return StandardCharsets.UTF_8;
     }
-    Charset charset = StandardCharsets.UTF_8;
     ContentType type = ContentType.parseLenient(entity.getContentType());
-    if (type != null && type.getCharset() != null) {
-      charset = type.getCharset();
+    return type != null && type.getCharset() != null ? type.getCharset() : StandardCharsets.UTF_8;
+  }
+
+  private static byte[] read(HttpEntity entity, long limit) throws IOException {
+    if (entity == null) {
+      return new byte[0];
     }
     try (InputStream in = entity.getContent()) {
       ByteArrayOutputStream out = new ByteArrayOutputStream();
       byte[] buffer = new byte[8192];
       int read;
       while ((read = in.read(buffer)) != -1) {
-        if (out.size() + read > maxResponseBytes) {
-          throw new ScriptLimitException("Ответ сервера больше " + maxResponseBytes + " байт");
+        if (out.size() + read > limit) {
+          throw new ScriptLimitException("Ответ сервера больше " + limit + " байт");
         }
         out.write(buffer, 0, read);
       }
-      return out.toString(charset);
+      return out.toByteArray();
     }
   }
 

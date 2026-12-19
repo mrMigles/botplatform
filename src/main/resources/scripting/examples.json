@@ -64,6 +64,14 @@
     "source": "on.command('info', m => {\n  if (!m.replyTo) return m.reply('Ответьте командой на сообщение')\n  m.reply('<pre>' + html.escape(JSON.stringify(m.replyTo.raw, null, 2).slice(0, 3500)) + '</pre>', {html: true})\n})"
   },
   {
+    "id": "js-wav-voice",
+    "title": "WAV → голосовое",
+    "description": "Присланный WAV-файл бот пересылает голосовым сообщением",
+    "engine": "js",
+    "category": "Утилиты",
+    "source": "on.file('wav', m => {\n  m.replyVoice(m.file.toVoice())\n})"
+  },
+  {
     "id": "rest-weather",
     "title": "Погода: GET + JSON",
     "description": "/weather Алматы — GET-запрос, разбор JSON, обработка ошибок",
@@ -102,6 +110,14 @@
     "engine": "js",
     "category": "REST API",
     "source": "on.text(/#идея/i, m => {\n  const url = secrets.get('IDEAS_WEBHOOK')\n  if (!url) return m.reply('Не задан вебхук: /put \"IDEAS_WEBHOOK\" \"https://...\"')\n  const r = http.post(url, {\n    text: m.text,\n    author: m.from.name,\n    chat: m.chat.title,\n    date: time.format(m.date * 1000, 'dd.MM.yyyy HH:mm')\n  })\n  m.reply(r.ok ? '💡 Идея записана' : 'Не удалось сохранить идею: HTTP ' + r.status)\n}, { stop: false })"
+  },
+  {
+    "id": "rest-file-voice",
+    "title": "Файл по REST → голосовое",
+    "description": "/say текст — озвучка через TTS API, ответ голосовым",
+    "engine": "js",
+    "category": "REST API",
+    "source": "on.command('say', m => {\n  if (!m.args) return m.reply('Напишите: /say текст')\n  const r = http.get('https://tts.example.com/api?text=' + encodeURIComponent(m.args), {file: true})\n  if (!r.ok) return m.reply('Сервис озвучки недоступен')\n  m.replyVoice(r.file().toVoice())\n})"
   },
   {
     "id": "rest-price-tracker",

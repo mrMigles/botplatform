@@ -1,5 +1,8 @@
 package ru.holyway.botplatform.scripting.engine.js;
 
+import ru.holyway.botplatform.scripting.media.MediaConverter;
+
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -57,6 +60,28 @@ public class RecordingChatGateway implements ChatGateway {
                        SendOptions options) {
     return record("send_" + kind, chatId, url + (caption == null || caption.isEmpty() ? "" : " | " + caption),
         null, options);
+  }
+
+  @Override
+  public int sendFile(String kind, String chatId, byte[] data, String fileName, String caption,
+                      SendOptions options) {
+    return record("send_" + kind, chatId, fileName + " (" + data.length + " bytes)"
+        + (caption == null || caption.isEmpty() ? "" : " | " + caption), null, options);
+  }
+
+  /** Test files: the bytes are a marker with the file id, nothing is downloaded. */
+  @Override
+  public byte[] download(String fileId, long maxBytes) {
+    return ("FAKE-FILE:" + fileId).getBytes(StandardCharsets.UTF_8);
+  }
+
+  /** Test conversion: no ffmpeg, a marker of the requested format wrapping the input. */
+  @Override
+  public MediaConverter.Result convert(byte[] data, String target) throws Exception {
+    String kind = MediaConverter.normalizeTarget(target);
+    byte[] out = ("FAKE-" + kind.toUpperCase() + ":" + data.length).getBytes(StandardCharsets.UTF_8);
+    return kind.equals("voice") ? new MediaConverter.Result(out, "ogg", "audio/ogg")
+        : new MediaConverter.Result(out, "mp3", "audio/mpeg");
   }
 
   @Override

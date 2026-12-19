@@ -9,8 +9,9 @@ COPY src ./src
 RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -DskipTests package
 
 FROM eclipse-temurin:21-jre-alpine
-# fonts are needed for the /stats charts (Java2D, headless)
-RUN apk add --no-cache ca-certificates fontconfig ttf-dejavu && update-ca-certificates
+# fonts are needed for the /stats charts (Java2D, headless); ffmpeg converts audio for scripts
+# (media.toVoice: WAV/MP3/... to a Telegram voice message)
+RUN apk add --no-cache ca-certificates fontconfig ttf-dejavu ffmpeg && update-ca-certificates
 RUN addgroup -S bot && adduser -S bot -G bot
 USER bot
 COPY --from=builder /workspace/target/botplatform-0.0.1-SNAPSHOT.jar /app.jar

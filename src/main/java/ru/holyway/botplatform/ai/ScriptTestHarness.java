@@ -6,6 +6,11 @@ import org.telegram.telegrambots.meta.api.objects.Chat;
 import org.telegram.telegrambots.meta.api.objects.Message;
 import org.telegram.telegrambots.meta.api.objects.User;
 import org.telegram.telegrambots.meta.api.objects.Dice;
+import org.telegram.telegrambots.meta.api.objects.Document;
+import org.telegram.telegrambots.meta.api.objects.PhotoSize;
+import org.telegram.telegrambots.meta.api.objects.Video;
+import org.telegram.telegrambots.meta.api.objects.Voice;
+import org.telegram.telegrambots.meta.api.objects.Audio;
 import org.telegram.telegrambots.meta.api.objects.stickers.Sticker;
 import ru.holyway.botplatform.runtime.IsolatedScriptServices;
 import ru.holyway.botplatform.scripting.engine.HandleResult;
@@ -172,14 +177,26 @@ public class ScriptTestHarness {
   }
 
   private static JsHost.HttpExecutor mockHttp(JsonNode mocks, List<String> calls) {
-    return (method, url, headers, body) -> {
-      calls.add(method + " " + url);
+    return call -> {
+      String method = call.method();
+      String url = call.url();
+      String sent = call.parts() != null ? " form[" + call.parts().stream()
+          .map(p -> p.name() + (p.data() != null ? "=file:" + p.fileName() : ""))
+          .collect(java.util.stream.Collectors.joining(",")) + "]"
+          : call.rawBody() != null ? " file(" + call.rawBody().length + " bytes)" : "";
+      calls.add(method + " " + url + sent);
       for (JsonNode mock : mocks) {
         String part = mock.path("url_contains").asText("");
         if (url.contains(part)) {
           JsonNode responseBody = mock.path("body");
           String text = responseBody.isTextual() ? responseBody.asText() : responseBody.toString();
-          return new ScriptHttpClient.HttpResult(mock.path("status").asInt(200), text, Map.of());
+          Map<String, String> headers = new java.util.LinkedHashMap<>();
+          if (mock.hasNonNull("content_type")) {
+            headers.put("content-type", mock.get("content_type").asText());
+          }
+          mock.path("headers").fields().forEachRemaining(h ->
+              headers.put(h.getKey().toLowerCase(Locale.ROOT), h.getValue().asText()));
+          return new ScriptHttpClient.HttpResult(mock.path("status").asInt(200), text, headers);
         }
       }
       throw new IllegalStateException("HTTP запрос не замокан в тесте: " + method + " " + url
@@ -235,6 +252,60 @@ public class ScriptTestHarness {
       dice.setEmoji(event.path("dice").path("emoji").asText("🎲"));
       dice.setValue(event.path("dice").path("value").asInt(1));
       m.setDice(dice);
+    }
+    if (event.hasNonNull("caption")) {
+      m.setCaption(event.get("caption").asText());
+    }
+    if (event.has("document")) {
+      JsonNode f = event.get("document");
+      Document document = new Document();
+      document.setFileId(f.path("file_id").asText("DOC"));
+      document.setFileUniqueId(document.getFileId() + "-u");
+      document.setFileName(f.hasNonNull("file_name") ? f.get("file_name").asText() : null);
+      document.setMimeType(f.hasNonNull("mime_type") ? f.get("mime_type").asText() : null);
+      document.setFileSize(f.path("file_size").asLong(1000));
+      m.setDocument(document);
+    }
+    if (event.has("audio")) {
+      JsonNode f = event.get("audio");
+      Audio audio = new Audio();
+      audio.setFileId(f.path("file_id").asText("AUDIO"));
+      audio.setFileUniqueId(audio.getFileId() + "-u");
+      audio.setFileName(f.hasNonNull("file_name") ? f.get("file_name").asText() : null);
+      audio.setMimeType(f.path("mime_type").asText("audio/mpeg"));
+      audio.setDuration(f.path("duration").asInt(10));
+      audio.setFileSize(f.path("file_size").asLong(1000));
+      m.setAudio(audio);
+    }
+    if (event.has("voice")) {
+      JsonNode f = event.get("voice");
+      Voice voice = new Voice();
+      voice.setFileId(f.path("file_id").asText("VOICE"));
+      voice.setFileUniqueId(voice.getFileId() + "-u");
+      voice.setMimeType("audio/ogg");
+      voice.setDuration(f.path("duration").asInt(3));
+      voice.setFileSize(f.path("file_size").asLong(1000));
+      m.setVoice(voice);
+    }
+    if (event.has("video")) {
+      JsonNode f = event.get("video");
+      Video video = new Video();
+      video.setFileId(f.path("file_id").asText("VIDEO"));
+      video.setFileUniqueId(video.getFileId() + "-u");
+      video.setFileName(f.hasNonNull("file_name") ? f.get("file_name").asText() : null);
+      video.setMimeType(f.path("mime_type").asText("video/mp4"));
+      video.setDuration(f.path("duration").asInt(5));
+      video.setWidth(640);
+      video.setHeight(360);
+      m.setVideo(video);
+    }
+    if (event.has("photo")) {
+      PhotoSize photo = new PhotoSize();
+      photo.setFileId(event.path("photo").path("file_id").asText("PHOTO"));
+      photo.setFileUniqueId(photo.getFileId() + "-u");
+      photo.setWidth(800);
+      photo.setHeight(600);
+      m.setPhoto(List.of(photo));
     }
     if (event.has("new_members")) {
       List<User> members = new ArrayList<>();
