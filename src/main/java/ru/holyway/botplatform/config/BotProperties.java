@@ -109,7 +109,19 @@ public record BotProperties(
       /* Requests processed at the same time over the whole bot. */
       @DefaultValue("10") int maxConcurrent,
       /* Requests per user per rolling hour. */
-      @DefaultValue("10") int userHourlyLimit) {
+      @DefaultValue("10") int userHourlyLimit,
+      @DefaultValue Max max) {
+
+    public record Max(@DefaultValue("") String model,
+                      @DefaultValue("32000") int outputTokens,
+                      @DefaultValue("600s") Duration timeout) {
+    }
+
+    public Ai forMax() {
+      return new Ai(baseUrl, apiKey, max.model(), provider, maxIterations, jsonMode,
+          max.outputTokens(), max.timeout(), userCooldown, chatDailyLimit, maxConcurrent,
+          userHourlyLimit, max);
+    }
 
     public boolean configured() {
       return !baseUrl.isBlank() && !model.isBlank();

@@ -67,6 +67,7 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
   private final StatsCollector stats;
   private final ScriptViews views;
   private final BotProperties.Ai settings;
+  private final int maxSourceLength;
   private final String systemPrompt;
   private final java.util.concurrent.ExecutorService executor;
   /** Shared by the chat command and the web editor: at most maxConcurrent generations. */
@@ -87,6 +88,7 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
     this.stats = stats;
     this.views = views;
     this.settings = properties.ai();
+    this.maxSourceLength = properties.scripts().maxSourceLength();
     this.systemPrompt = loadPrompt();
     this.slots = new java.util.concurrent.Semaphore(Math.max(1, settings.maxConcurrent()));
     this.executor = java.util.concurrent.Executors.newCachedThreadPool(r -> {
@@ -122,6 +124,10 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
 
   @Override
   public void handle(CommandContext ctx) {
+    handle(ctx, llm);
+  }
+
+  void handle(CommandContext ctx, LlmClient client) {
     String request = ctx.args().strip();
     if (request.isEmpty()) {
       ctx.reply("""
@@ -137,7 +143,7 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
           Ответьте <code>/ai ...</code> на любое сообщение (стикер, фото, сообщение человека) — ИИ возьмёт его id, стикерпак, автора и текст в контекст: <code>/ai отвечай этим стикером на «ку»</code>.""");
       return;
     }
-    if (llm == null) {
+    if (client == null) {
       ctx.reply("🧠 ИИ не настроен: задайте AI_BASE_URL, AI_API_KEY и AI_MODEL (или "
           + "AI_PROVIDER=anthropic).");
       return;
@@ -174,7 +180,7 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
     try {
       executor.execute(() -> {
         try {
-          work(ctx, stored, request, target, status);
+          work(ctx, stored, request, target, status, client);
         } finally {
           slots.release();
           inFlightUsers.remove(ctx.userId());
@@ -280,6 +286,12 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
    */
   public Generation generate(String chatId, long userId, String userTurn,
                              java.util.function.Consumer<String> progress) throws Exception {
+    return generate(chatId, userId, userTurn, progress, llm, false);
+  }
+
+  private Generation generate(String chatId, long userId, String userTurn,
+                              java.util.function.Consumer<String> progress,
+                              LlmClient client, boolean max) throws Exception {
     List<LlmClient.Turn> conversation = new ArrayList<>();
     conversation.add(LlmClient.Turn.user(userTurn));
     Attempt attempt = null;
@@ -290,11 +302,11 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
           : "🛠 Попытка " + iteration + "/" + settings.maxIterations()
           + ": исправляю ошибки (" + (attempt == null ? "" : attempt.passed() + "/"
           + attempt.results().size() + " тестов прошло") + ")…");
-      LlmClient.Completion completion = llm.completeWithUsage(systemPrompt, conversation);
+      LlmClient.Completion completion = client.completeWithUsage(systemPrompt, conversation);
       stats.recordTokens(chatId, completion.usage());
       String answer = completion.text();
       conversation.add(LlmClient.Turn.assistant(answer));
-      attempt = verify(chatId, userId, answer);
+      attempt = verify(chatId, userId, answer, max);
       if (attempt.ok()) {
         break;
       }
@@ -304,13 +316,19 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
   }
 
   private void work(CommandContext ctx, AiRequest stored, String request, Target target,
-                    Message status) {
+                    Message status, LlmClient client) {
     long start = System.currentTimeMillis();
     Attempt attempt = null;
     int iteration = 0;
     try {
-      Generation generation = generate(ctx.chatId(), ctx.userId(),
-          userPrompt(ctx, request, target), text -> edit(ctx, status, text));
+      boolean max = "aimax".equals(ctx.name());
+      String prompt = userPrompt(ctx, request, target);
+      if (max) {
+        prompt += "\nEach script must fit in " + maxSourceLength
+            + " UTF-16 code units. Split larger features into up to five scripts.";
+      }
+      Generation generation = generate(ctx.chatId(), ctx.userId(), prompt,
+          text -> edit(ctx, status, text), client, max);
       attempt = generation.attempt();
       iteration = generation.iterations();
       if (attempt == null || !attempt.ok()) {
@@ -419,6 +437,10 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
   }
 
   Attempt verify(String chatId, long userId, String answer) {
+    return verify(chatId, userId, answer, false);
+  }
+
+  private Attempt verify(String chatId, long userId, String answer, boolean max) {
     JsonNode json;
     try {
       json = parseJson(answer);
@@ -442,6 +464,11 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
       index++;
       String name = script.path("name").asText("script " + index);
       String code = script.path("code").asText("");
+      if (max && code.length() > maxSourceLength) {
+        errors.add("Скрипт №" + index + " длиннее " + maxSourceLength
+            + " символов. Сократите его или разбейте на несколько скриптов.");
+        continue;
+      }
       ScriptRecord record = new ScriptRecord("ai-test-" + index, chatId, ScriptRecord.ENGINE_JS,
           code, userId, feature, name, true, "ai", Instant.now(), Instant.now());
       try {
@@ -524,13 +551,23 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
         + " ✅\n\n" + Html.escape(Html.truncate(attempt.summary(), 1500)) + "\n\n📜 Скриптов: " + created.size()
         + " · 🧪 Тесты: " + attempt.passed() + "/" + attempt.results().size()
         + " · 🔁 Попыток: " + iterations
-        + "\n<i>Доработать: ответьте на это сообщение командой /ai …</i>";
+        + "\n<i>Доработать: ответьте на это сообщение командой /" + ctx.name() + " …</i>";
     Keyboard keyboard = Keyboard.create()
         .button("📄 Код", "bp:ai:code:" + stored.id())
         .button(replaced.isEmpty() ? "🗑 Удалить фичу" : "↩️ Вернуть как было",
             "bp:ai:undo:" + stored.id())
         .row().share(views.shareUrl(installed)).button("📜 Все скрипты", "bp:l:0");
     edit(ctx, status, text, keyboard);
+    if ("aimax".equals(ctx.name())) {
+      for (LoadedScript script : installed) {
+        ScriptRecord record = script.record();
+        String source = record.source();
+        if (source.codePointCount(0, source.length()) > 4096) {
+          Telegram.sendDocument(ctx.sender(), ctx.chatId(), "script-" + record.id() + ".js",
+              source, "📜 #" + record.id() + " · Полный код");
+        }
+      }
+    }
   }
 
   private void fail(CommandContext ctx, AiRequest stored, Message status, int iterations,
