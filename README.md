@@ -50,7 +50,7 @@ on.command('usd', m => {
 | `TELEGRAM_BOT_NAME`, `TELEGRAM_BOT_TOKEN` | бот |
 | `MONGO_HOST`, `MONGO_PORT`, `DATABASE`, `USERNAME`, `PASSWORD` | MongoDB |
 | `DATATYPE=memory` | без БД (локально) |
-| `BOT_ADMINS` | ID админов бота через запятую (`/stats`, доступ ко всем чатам в вебе) |
+| `BOT_ADMINS` | ID админов бота через запятую: `/stats` и общая статистика в вебе. Прав внутри чатов не дают — там решают только админы Telegram |
 | `BOT_WEB_URL` | публичный https-адрес для веб-редактора |
 | `BOT_WEB_TELEGRAM_LOGIN` (true) | кнопки входа через Telegram (login_url). Нужен домен в @BotFather → `/setdomain`; без него бот сам вернётся к одноразовым ссылкам в личку |
 | `SECRETS_KEY` | ключ шифрования секретов |
