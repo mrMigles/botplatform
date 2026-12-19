@@ -1,6 +1,7 @@
 package ru.holyway.botplatform.command;
 
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.telegram.telegrambots.meta.api.methods.send.SendMessage;
@@ -24,6 +25,7 @@ class ScriptListUiTest {
   static final int FIRST_ID = 1001;
 
   CommandHarness h;
+  private boolean previousWebEnabled;
 
   @AfterAll
   static void close() {
@@ -32,7 +34,15 @@ class ScriptListUiTest {
 
   @BeforeEach
   void setUp() throws Exception {
+    // Spring web integration tests may have enabled the editor in this JVM.
+    previousWebEnabled = ScriptViews.webEnabled();
+    ScriptViews.setWebEnabled(false);
     h = new CommandHarness(GROOVY, JS);
+  }
+
+  @AfterEach
+  void restoreEditorSetting() {
+    ScriptViews.setWebEnabled(previousWebEnabled);
   }
 
   List<LoadedScript> make(int count) throws Exception {
