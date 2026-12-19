@@ -184,6 +184,25 @@ public class ScriptViews {
     return Keyboard.create().button("↩️ Восстановить", "bp:restore:" + id);
   }
 
+  /** Use a reference only when a plain command cannot represent the whole installation. */
+  public String shareUrl(List<LoadedScript> scripts) {
+    String command = directCommand(scripts);
+    if (command != null) {
+      String url = Keyboard.draftUrl(command);
+      if (url.length() <= 2048) return url;
+    }
+    return Keyboard.draftUrl("/share " + runtime.share(scripts));
+  }
+
+  public static String directCommand(List<LoadedScript> scripts) {
+    if (scripts.size() != 1) return null;
+    ScriptRecord record = scripts.getFirst().record();
+    if (!record.enabled()) return null;
+    String command = ScriptRecord.ENGINE_JS.equals(record.engine())
+        ? "/js " + record.source() : record.source();
+    return command.length() <= 4096 ? command : null;
+  }
+
   public static String shareTitle(List<LoadedScript> scripts) {
     LoadedScript first = scripts.getFirst();
     String feature = first.record().feature();
@@ -200,7 +219,7 @@ public class ScriptViews {
         .button("📄 Файлом", "bp:c:" + id)
         .button("⚠️ Ошибки", "bp:e:" + id)
         .row()
-        .share(runtime.share(List.of(s)))
+        .share(shareUrl(List.of(s)))
         .row();
     if (webEnabled) {
       keyboard.editor("🛠 Открыть в редакторе", s.record().chatId(), id).row();

@@ -63,17 +63,19 @@ public class InlineCatalog implements Consumer<Update>, ChatCommand {
   @Override
   public void accept(Update update) {
     var request = update.getInlineQuery();
-    if (request.getQuery() != null && request.getQuery().startsWith("share ")) {
+    // Compatibility with share buttons sent before direct drafts were introduced.
+    if (request.getQuery() != null && request.getQuery().matches("share [0-9a-f]{32}")) {
       String token = request.getQuery().substring(6).strip();
       var scripts = runtime.shared(token);
       boolean expired = scripts.isEmpty();
       String title = expired ? "Ссылка устарела" : ScriptViews.shareTitle(scripts);
+      String direct = ScriptViews.directCommand(scripts);
       String text = expired ? "Откройте /list в исходном чате и нажмите «Поделиться» ещё раз."
-          : "/share@" + username + " " + token + "\n📦 " + title;
+          : direct != null ? direct : "/share " + token;
       InlineQueryResultArticle article = InlineQueryResultArticle.builder()
           .id("share").title(title)
-          .description(expired ? text : "Отправить в чат с ботом · скриптов " + scripts.size()
-              + " · установка после подтверждения")
+          .description(expired ? text : direct != null ? "Отправить код и установить в этом чате"
+              : "Скриптов " + scripts.size() + " · установка после подтверждения")
           .inputMessageContent(InputTextMessageContent.builder().messageText(text).build()).build();
       answer(request.getId(), List.of(article), "");
       return;

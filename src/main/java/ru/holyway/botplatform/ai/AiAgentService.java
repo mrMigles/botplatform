@@ -517,7 +517,6 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
     stats.recordAi(ctx.chatId(), System.currentTimeMillis() - start, false);
     var installed = created.stream().map(runtime::find).flatMap(java.util.Optional::stream).toList();
     if (installed.isEmpty()) return;
-    String token = runtime.share(installed);
     if (status != null) {
       created.forEach(id -> runtime.rememberMessage(id, status.getMessageId()));
     }
@@ -525,13 +524,12 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
         + " ✅\n\n" + Html.escape(Html.truncate(attempt.summary(), 1500)) + "\n\n📜 Скриптов: " + created.size()
         + " · 🧪 Тесты: " + attempt.passed() + "/" + attempt.results().size()
         + " · 🔁 Попыток: " + iterations
-        + "\n<i>Доработать: ответьте на это сообщение командой /ai …</i>"
-        + "\n📦 " + Html.code("/share " + token);
+        + "\n<i>Доработать: ответьте на это сообщение командой /ai …</i>";
     Keyboard keyboard = Keyboard.create()
         .button("📄 Код", "bp:ai:code:" + stored.id())
         .button(replaced.isEmpty() ? "🗑 Удалить фичу" : "↩️ Вернуть как было",
             "bp:ai:undo:" + stored.id())
-        .row().share(token).button("📜 Все скрипты", "bp:l:0");
+        .row().share(views.shareUrl(installed)).button("📜 Все скрипты", "bp:l:0");
     edit(ctx, status, text, keyboard);
   }
 

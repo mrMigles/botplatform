@@ -227,7 +227,7 @@ public class ScriptListUi implements ChatCommand, CallbackHandler {
     if (ScriptViews.webEnabled()) {
       keyboard.editor("🛠 Открыть в редакторе", chatId, null).row();
     }
-    keyboard.share(runtime.share(scripts)).row();
+    keyboard.share(views.shareUrl(scripts)).row();
     keyboard.button("🗑 Удалить фичу", "bp:F:" + hash).row()
         .button("« К списку", "bp:l:0").button("✖ Закрыть", "bp:x");
     Telegram.edit(sender, chatId, messageId, text.toString(), keyboard.build());
