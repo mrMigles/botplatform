@@ -38,17 +38,16 @@ class AiMaxCommandTest {
   }
 
   @Test
-  void hiddenAndSilentForOtherUsersAndDisabledOwner() throws Exception {
+  void hiddenAndSilentEvenForChatAdminsOutsideBotAdmins() throws Exception {
     var agent = mock(AiAgentService.class);
     var client = mock(LlmClient.class);
-    for (long owner : new long[]{0, 42}) {
-      var router = new CommandRouter("bot").register(new AiMaxCommand(owner, client, agent));
-      assertFalse(router.describe().contains("aimax"));
-      assertTrue(router.handleMessage(new TelegramMessageEntity(
-          message("/aimax@bot test", 99, 1), null, sender)));
-    }
+    var permissions = mock(PermissionService.class);
+    when(permissions.isChatAdmin(CHAT, 99)).thenReturn(true);
+    var router = new CommandRouter("bot").register(new AiMaxCommand(permissions, client, agent));
+    assertFalse(router.describe().contains("aimax"));
+    assertTrue(router.handleMessage(new TelegramMessageEntity(
+        message("/aimax@bot test", 99, 1), null, sender)));
     verifyNoInteractions(agent, client, sender);
-    var router = new CommandRouter("bot").register(new AiMaxCommand(42, client, agent));
     router.publishMenu(sender);
     verify(sender).execute(argThat((SetMyCommands menu) -> menu.getCommands().isEmpty()));
   }
@@ -65,6 +64,7 @@ class AiMaxCommandTest {
                                                        boolean attach) throws Exception {
     var f = new RuntimeTestSupport.Fixture(new GroovyDslEngine(), JS, 100, 20000);
     var permissions = mock(PermissionService.class);
+    when(permissions.isBotAdmin(42)).thenReturn(true);
     var views = new ScriptViews(f.statsStore, f.stats, permissions, f.properties, f.runtime);
     var regular = new AiAgentWebTest.FakeLlm(answer(length));
     var max = new AiAgentWebTest.FakeLlm(answer(20001), answer(length));
@@ -72,7 +72,7 @@ class AiMaxCommandTest {
         permissions, f.stats, views, f.properties);
     try {
       var router = new CommandRouter("bot").register(agent)
-          .register(new AiMaxCommand(42, max, agent));
+          .register(new AiMaxCommand(permissions, max, agent));
       var input = message("/" + command + " test", 42, 1);
       input.setReplyToMessage(message("reply context", 42, 2));
       assertTrue(router.handleMessage(new TelegramMessageEntity(input, null, sender)));

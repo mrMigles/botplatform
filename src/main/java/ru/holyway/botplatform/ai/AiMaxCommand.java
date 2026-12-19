@@ -2,11 +2,13 @@ package ru.holyway.botplatform.ai;
 
 import ru.holyway.botplatform.command.ChatCommand;
 import ru.holyway.botplatform.command.CommandContext;
+import ru.holyway.botplatform.runtime.PermissionService;
 
 import java.util.List;
 
-/** Only the configured Telegram user may spend the larger generation budget. */
-record AiMaxCommand(long ownerId, LlmClient client, AiAgentService agent) implements ChatCommand {
+/** Use the same bot-wide access check as /stats, independent of chat roles. */
+record AiMaxCommand(PermissionService permissions, LlmClient client, AiAgentService agent)
+    implements ChatCommand {
   @Override
   public List<String> names() {
     return List.of("aimax");
@@ -19,7 +21,7 @@ record AiMaxCommand(long ownerId, LlmClient client, AiAgentService agent) implem
 
   @Override
   public void handle(CommandContext ctx) {
-    if (ownerId <= 0 || ctx.userId() != ownerId || ctx.message().getSenderChat() != null) {
+    if (ctx.message().getSenderChat() != null || !permissions.isBotAdmin(ctx.userId())) {
       return;
     }
     if (client == null) {

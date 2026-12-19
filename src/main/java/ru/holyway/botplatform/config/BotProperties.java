@@ -112,7 +112,7 @@ public record BotProperties(
       @DefaultValue("10") int userHourlyLimit,
       @DefaultValue Max max) {
 
-    public record Max(@DefaultValue("0") long ownerId, @DefaultValue("") String model,
+    public record Max(@DefaultValue("") String model,
                       @DefaultValue("32000") int outputTokens,
                       @DefaultValue("600s") Duration timeout) {
     }

@@ -42,7 +42,7 @@ public class JsScriptEngineTest {
         new BotProperties.Ha(false, "", Duration.ofSeconds(30), Duration.ofSeconds(10)),
         new BotProperties.Ai("", "", "", "openai", 3, true, 1000, Duration.ofSeconds(10),
             Duration.ofMinutes(10), 10, 2, 10,
-            new BotProperties.Ai.Max(0, "", 32000, Duration.ofMinutes(10))),
+            new BotProperties.Ai.Max("", 32000, Duration.ofMinutes(10))),
         new BotProperties.Web("http://localhost:8080", Duration.ofDays(30), Duration.ofMinutes(10), false, true));
   }
 

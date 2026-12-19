@@ -45,10 +45,10 @@ public class AiConfiguration {
   }
 
   @Bean
-  public CommandPlugin aiCommandPlugin(AiAgentService agent, BotProperties properties) {
+  public CommandPlugin aiCommandPlugin(AiAgentService agent, BotProperties properties,
+                                       PermissionService permissions) {
     BotProperties.Ai ai = properties.ai();
-    long owner = ai.max().ownerId();
-    LlmClient client = owner > 0 && !ai.max().model().isBlank() ? llmClient(ai.forMax()) : null;
-    return router -> router.register(agent).register(new AiMaxCommand(owner, client, agent));
+    LlmClient client = ai.max().model().isBlank() ? null : llmClient(ai.forMax());
+    return router -> router.register(agent).register(new AiMaxCommand(permissions, client, agent));
   }
 }
