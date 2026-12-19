@@ -105,6 +105,8 @@ const response = {
   selectAll: ['f', '(css)', 'Тексты всех элементов'],
   attr: ['f', '(css, name)', 'Атрибут элемента: attr(\'meta[property="og:price"]\', \'content\')'],
   xpath: ['f', '(expr)', 'Текст по XPath'],
+  size: ['p', 'number', 'Размер тела в байтах'],
+  file: ['f', '(name?)', 'Тело ответа как файл (запрос с {file: true})'],
 };
 
 export const JS = {
@@ -162,7 +164,8 @@ export const JS = {
       put: ['f', '(url, body, opts)', 'PUT'],
       patch: ['f', '(url, body, opts)', 'PATCH'],
       delete: ['f', '(url, opts)', 'DELETE'],
-      request: ['f', '({method, url, headers, body})', 'Произвольный запрос'],
+      request: ['f', '({method, url, headers, body, form, file})', 'Произвольный запрос'],
+      download: ['f', '(url, {headers})', 'Скачать файл (≤ 20 МБ) → файл'],
     },
     time: {
       now: ['f', '()', 'Миллисекунды'],
@@ -202,6 +205,7 @@ export const JS = {
     ['every', "every('1h', () => {\n  \n})", 'Периодически'],
     ['http.get', "const r = http.get('https://')\nif (!r.ok) return m.reply('Ошибка сервиса')\nconst data = r.json()", 'HTTP запрос'],
     ['on.file', "on.file('wav', m => {\n  m.replyVoice(m.file.toVoice())\n})", 'WAV → голосовое'],
+    ['http.download', "const f = http.download('https://')\nm.replyVoice(f.toVoice())", 'Файл по REST → голосовое'],
     ['buttons', "{buttons: [[{text: '👍', data: 'vote:yes'}, {text: '👎', data: 'vote:no'}]]}", 'Кнопки'],
   ],
 };

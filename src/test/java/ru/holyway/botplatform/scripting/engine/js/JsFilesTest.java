@@ -61,7 +61,7 @@ class JsFilesTest {
       return HandleResult.SKIPPED;
     }
     return script.run(event, services, JsScriptEngineTest.record("x"), gateway,
-        (m, u, h, b) -> new ScriptHttpClient.HttpResult(200, "", Map.of())).result();
+        call -> new ScriptHttpClient.HttpResult(200, "", Map.of())).result();
   }
 
   @Test
@@ -172,5 +172,88 @@ class JsFilesTest {
     } catch (Exception e) {
       return false;
     }
+  }
+
+  final List<ScriptHttpClient.Call> calls = new java.util.ArrayList<>();
+
+  HandleResult runWithHttp(JsCompiledScript script, Message message,
+                           ScriptHttpClient.HttpResult answer) {
+    ScriptEvent event = new ScriptEvent(ScriptEvent.Kind.MESSAGE, JsScriptEngineTest.CHAT,
+        new TelegramMessageEntity(message, null, null));
+    return script.run(event, services, JsScriptEngineTest.record("x"), gateway, call -> {
+      calls.add(call);
+      return answer;
+    }).result();
+  }
+
+  static ScriptHttpClient.HttpResult binary(String contentType, String disposition) {
+    Map<String, String> headers = new java.util.LinkedHashMap<>();
+    headers.put("content-type", contentType);
+    if (disposition != null) {
+      headers.put("content-disposition", disposition);
+    }
+    return new ScriptHttpClient.HttpResult(200, null, headers, new byte[]{1, 2, 3, 4, 5});
+  }
+
+  @Test
+  void restResponseBecomesAVoiceMessage() throws Exception {
+    JsCompiledScript script = compile("""
+        on.command('say', m => {
+          const r = http.get('https://tts.example/api/hello?x=1', {file: true})
+          if (!r.ok) return m.reply('ошибка')
+          const f = r.file()
+          m.replyVoice(f.toVoice(), f.name + ' ' + f.size + ' ' + f.mimeType + ' ' + r.size)
+        })""");
+    runWithHttp(script, JsScriptEngineTest.message("/say"), binary("audio/mpeg", null));
+    assertEquals(JsHost.MAX_FILE_BYTES, calls.get(0).maxBytes());
+    RecordingChatGateway.Action action = gateway.actions().get(0);
+    assertEquals("send_voice", action.type());
+    assertTrue(action.text().startsWith("hello.ogg ("), action.text());
+    assertTrue(action.text().endsWith("| hello.mp3 5 audio/mpeg 5"), action.text());
+  }
+
+  @Test
+  void downloadUsesContentDispositionAndFailsOnErrors() throws Exception {
+    JsCompiledScript script = compile("""
+        on.command('get', m => chat.sendDocument(http.download('https://x.example/d'), ''))""");
+    runWithHttp(script, JsScriptEngineTest.message("/get"),
+        binary("application/pdf", "attachment; filename=\"Отчёт 1.pdf\""));
+    assertTrue(gateway.actions().get(0).text().startsWith("Отчёт 1.pdf (5 bytes)"));
+
+    RuntimeException e = assertThrows(RuntimeException.class, () -> runWithHttp(script,
+        JsScriptEngineTest.message("/get"),
+        new ScriptHttpClient.HttpResult(404, "nope", Map.of())));
+    assertTrue(e.getMessage().contains("404"), e.getMessage());
+  }
+
+  @Test
+  void filesAreUploadedAsFormFieldsOrRawBody() throws Exception {
+    JsCompiledScript script = compile("""
+        on.file('wav', m => {
+          const r = http.post('https://stt.example/v1', null, {
+            headers: {Authorization: 'Bearer k'},
+            form: {model: 'whisper-1', language: 'ru', file: m.file, skip: null}
+          })
+          http.post('https://raw.example/upload', m.file.toVoice())
+          m.reply(r.json().text)
+        })""");
+    runWithHttp(script, document("a.wav", "audio/x-wav"),
+        new ScriptHttpClient.HttpResult(200, "{\"text\": \"привет\"}", Map.of()));
+    ScriptHttpClient.Call form = calls.get(0);
+    assertEquals("POST", form.method());
+    assertEquals(3, form.parts().size());
+    assertEquals("whisper-1", form.parts().get(0).value());
+    ScriptHttpClient.Part file = form.parts().get(2);
+    assertEquals("file", file.name());
+    assertEquals("a.wav", file.fileName());
+    assertEquals("audio/x-wav", file.contentType());
+    assertEquals("FAKE-FILE:DOC1", new String(file.data(), java.nio.charset.StandardCharsets.UTF_8));
+    assertEquals("Bearer k", form.headers().get("Authorization"));
+
+    ScriptHttpClient.Call raw = calls.get(1);
+    assertNull(raw.parts());
+    assertTrue(raw.rawBody().length > 0);
+    assertEquals("audio/ogg", raw.headers().get("Content-Type"));
+    assertEquals("привет", gateway.actions().get(0).text());
   }
 }

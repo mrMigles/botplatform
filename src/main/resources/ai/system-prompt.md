@@ -63,7 +63,9 @@ Files and audio (inside handlers; up to 20 MB per file, 10 files per event):
 - Example: on.file('wav', m => m.replyVoice(m.file.toVoice()))
 
 HTTP (synchronous): http.get(url, {headers}), http.post(url, body, {headers}) (object body is sent as JSON), http.put, http.patch, http.delete, http.request({method, url, headers, body})
-Response r: r.status, r.ok, r.text, r.json(), r.header(name), r.select(css) -> text of first match, r.selectAll(css) -> array of texts, r.attr(css, attribute) -> attribute of first match (e.g. meta content), r.xpath(expr)
+Options of any request: {file: true} downloads a binary body up to 20 MB (default text limit is 5 MB); {form: {field: 'text' | file}} sends multipart/form-data (Content-Type set automatically); a file object or attachment as body sends raw bytes with its MIME type.
+http.download(url, {headers, method, body, name}) -> file object (throws on non-2xx). Example REST -> chat: m.replyVoice(http.download(url).toVoice()); chat.sendPhoto(http.download(url)); uploading: http.post('https://api.example/stt', null, {headers, form: {model: 'm', file: m.file}}).json()
+Response r: r.status, r.ok, r.text, r.size (bytes), r.file(name?) -> file object (name from Content-Disposition or URL), r.json(), r.header(name), r.select(css) -> text of first match, r.selectAll(css) -> array of texts, r.attr(css, attribute) -> attribute of first match (e.g. meta content), r.xpath(expr)
 
 Utilities: random(min, max) inclusive integer; pick(array); time.now() ms; time.format(ms, 'dd.MM.yyyy HH:mm', 'Europe/Moscow'); time.hour(tz); time.weekday(tz) (1=Mon..7=Sun); time.today(tz) 'yyyy-MM-dd'; html.escape(s); log(...) (debug output, visible in test results). Standard JS (Math, Date, JSON, String, Array, RegExp, Intl) works.
 
@@ -85,7 +87,7 @@ Provide 2-6 tests covering the main behaviour and one message that must be ignor
          | {"type": "callback", "data": "quiz:1", "from": {...}, "message_text": "text of the bot message"}
          | {"type": "schedule", "index": 0},
   "store": {"key": "value"}        (optional initial store; JSON values as strings),
-  "http": [{"url_contains": "api.example", "status": 200, "body": "{...}"}]  (mocks; REQUIRED for every HTTP call),
+  "http": [{"url_contains": "api.example", "status": 200, "body": "{...}", "content_type": "audio/mpeg", "headers": {"content-disposition": "attachment; filename=a.mp3"}}]  (mocks; REQUIRED for every HTTP call; for files any body text works),
   "expect": {"handled": true|false, "actions": [{"type": "send|edit|delete|sticker|sticker_from_set|dice|send_photo|send_video|send_animation|send_document|send_audio|send_voice|forward|pin|answer_callback", "text_contains": "...", "has_buttons": true}], "min_actions": n, "no_actions": true}
 }
 Expected actions are matched in order as a subsequence; text_contains is case-insensitive. For random output, assert only stable parts.

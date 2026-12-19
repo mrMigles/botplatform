@@ -177,14 +177,26 @@ public class ScriptTestHarness {
   }
 
   private static JsHost.HttpExecutor mockHttp(JsonNode mocks, List<String> calls) {
-    return (method, url, headers, body) -> {
-      calls.add(method + " " + url);
+    return call -> {
+      String method = call.method();
+      String url = call.url();
+      String sent = call.parts() != null ? " form[" + call.parts().stream()
+          .map(p -> p.name() + (p.data() != null ? "=file:" + p.fileName() : ""))
+          .collect(java.util.stream.Collectors.joining(",")) + "]"
+          : call.rawBody() != null ? " file(" + call.rawBody().length + " bytes)" : "";
+      calls.add(method + " " + url + sent);
       for (JsonNode mock : mocks) {
         String part = mock.path("url_contains").asText("");
         if (url.contains(part)) {
           JsonNode responseBody = mock.path("body");
           String text = responseBody.isTextual() ? responseBody.asText() : responseBody.toString();
-          return new ScriptHttpClient.HttpResult(mock.path("status").asInt(200), text, Map.of());
+          Map<String, String> headers = new java.util.LinkedHashMap<>();
+          if (mock.hasNonNull("content_type")) {
+            headers.put("content-type", mock.get("content_type").asText());
+          }
+          mock.path("headers").fields().forEachRemaining(h ->
+              headers.put(h.getKey().toLowerCase(Locale.ROOT), h.getValue().asText()));
+          return new ScriptHttpClient.HttpResult(mock.path("status").asInt(200), text, headers);
         }
       }
       throw new IllegalStateException("HTTP запрос не замокан в тесте: " + method + " " + url

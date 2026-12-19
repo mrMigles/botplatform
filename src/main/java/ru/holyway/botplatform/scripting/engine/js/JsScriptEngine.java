@@ -109,7 +109,7 @@ public class JsScriptEngine implements ScriptEngine {
       throws ScriptCompileException {
     Source source = Source.newBuilder("js", record.source(), "script.js").cached(true)
         .buildLiteral();
-    JsHost host = new JsHost(new CompileTimeServices(), (m, u, h, b) -> {
+    JsHost host = new JsHost(new CompileTimeServices(), call -> {
       throw new IllegalStateException("HTTP недоступен при компиляции");
     }, null, record.chatId(), record.ownerId(), "{}", botUsername, null, null, defaultZone);
     try {

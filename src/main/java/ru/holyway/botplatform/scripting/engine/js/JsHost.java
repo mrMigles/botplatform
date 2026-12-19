@@ -32,8 +32,7 @@ public final class JsHost {
   /** Abstraction over HTTP so the AI harness can mock external APIs. */
   @FunctionalInterface
   public interface HttpExecutor {
-    ScriptHttpClient.HttpResult execute(String method, String url, Map<String, String> headers,
-                                        String body) throws Exception;
+    ScriptHttpClient.HttpResult execute(ScriptHttpClient.Call call) throws Exception;
   }
 
   public record Registration(String kind, String detail) {
@@ -388,9 +387,41 @@ public final class JsHost {
       raw.forEach((k, v) -> headers.put(k, v == null ? null : String.valueOf(v)));
     }
     String body = request.hasNonNull("body") ? request.get("body").asText() : null;
-    ScriptHttpClient.HttpResult result = http.execute(request.path("method").asText("GET"),
-        request.path("url").asText(), headers, body);
-    return new JsHttpResponse(result.status(), result.body(), result.headers());
+    byte[] rawBody = null;
+    if (request.hasNonNull("bodyFile")) {
+      Blob blob = blob(request.get("bodyFile").asInt());
+      rawBody = blob.data();
+      if (headers.keySet().stream().noneMatch(h -> h.equalsIgnoreCase("Content-Type"))) {
+        headers.put("Content-Type", blob.mimeType());
+      }
+    }
+    List<ScriptHttpClient.Part> parts = null;
+    if (request.has("form")) {
+      parts = new ArrayList<>();
+      for (JsonNode field : request.get("form")) {
+        String name = field.path("name").asText();
+        if (field.hasNonNull("file")) {
+          Blob blob = blob(field.get("file").asInt());
+          parts.add(new ScriptHttpClient.Part(name, null, blob.data(), blob.name(),
+              blob.mimeType()));
+        } else {
+          parts.add(new ScriptHttpClient.Part(name, field.path("value").asText(""), null, null,
+              null));
+        }
+      }
+    }
+    boolean file = request.path("file").asBoolean(false);
+    ScriptHttpClient.HttpResult result = http.execute(new ScriptHttpClient.Call(
+        request.path("method").asText("GET"), request.path("url").asText(), headers, body,
+        rawBody, parts, file ? MAX_FILE_BYTES : 0));
+    return new JsHttpResponse(result.status(), result.body(), result.headers(), result.bytes(),
+        request.path("url").asText(), this);
+  }
+
+  /** Keeps a response body as a script file ({@code r.file()}). */
+  String keepResponse(byte[] data, String name, String mimeType) throws Exception {
+    return keep(data, safeName(name, "file"), mimeType == null || mimeType.isBlank()
+        ? "application/octet-stream" : mimeType);
   }
 
   @HostAccess.Export

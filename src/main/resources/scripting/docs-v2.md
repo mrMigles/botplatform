@@ -46,6 +46,9 @@
 ## HTTP
 - `http.get(url, {headers})`, `http.post(url, тело, {headers})` — объект уходит как JSON
 - ответ: `r.ok`, `r.status`, `r.text`, `r.json()`, `r.select('css')`, `r.selectAll('css')`, `r.attr('css', 'атрибут')`, `r.xpath('//…')`
+- файл из ответа: `http.get(url, {file: true}).file()` (до 20 МБ; имя из Content-Disposition или URL) или сразу `http.download(url, {headers})` — ошибка, если ответ не 2xx
+- отправить файл: `http.post(url, файл)` — бинарное тело, или `http.post(url, null, {form: {model: 'x', file: m.file}})` — multipart/form-data
+- Пример: `on.command('say', m => m.replyVoice(http.download('https://…/tts?text=' + encodeURIComponent(m.args)).toVoice()))`
 
 ## Утилиты
 - `random(1, 6)`, `pick(['a', 'b'])`, `time.now()`, `time.format(ms, 'HH:mm', 'Europe/Moscow')`, `time.hour(tz)`, `time.weekday(tz)`, `html.escape(s)`, `log(...)` — видно в тест-чате

@@ -432,32 +432,49 @@
   }
 
   function response(r) {
-    const text = r.body();
+    let text = null;
+    const body = () => (text === null ? (text = r.body()) : text);
     return Object.freeze({
       status: r.status(),
       ok: r.status() >= 200 && r.status() < 300,
-      text,
+      get text() { return body(); },
+      size: r.size(),
       header: name => r.header(String(name)),
-      json() { return JSON.parse(text); },
-      select: css => host.cssSelect(text, String(css)),
-      selectAll: css => JSON.parse(host.cssSelectAll(text, String(css))),
-      attr: (css, name) => host.cssAttr(text, String(css), String(name)),
-      xpath: expression => host.xpath(text, String(expression))
+      json() { return JSON.parse(body()); },
+      file: name => fileData(r.file(str(name))),
+      select: css => host.cssSelect(body(), String(css)),
+      selectAll: css => JSON.parse(host.cssSelectAll(body(), String(css))),
+      attr: (css, name) => host.cssAttr(body(), String(css), String(name)),
+      xpath: expression => host.xpath(body(), String(expression))
     });
   }
 
   function request(o) {
     if (!o || !o.url) throw new TypeError('http: не указан url');
     const headers = Object.assign({}, o.headers || {});
+    const call = { method: String(o.method || 'GET').toUpperCase(), url: String(o.url), headers,
+      body: null, file: !!o.file };
     let body = o.body;
-    if (body !== undefined && body !== null && typeof body === 'object') {
+    if (body !== undefined && body !== null && typeof body === 'object' && (held.has(body) || body.fileId)) {
+      call.bodyFile = held.get(toFile(body));
+    } else if (body !== undefined && body !== null && typeof body === 'object') {
       body = JSON.stringify(body);
       if (!Object.keys(headers).some(h => h.toLowerCase() === 'content-type')) headers['Content-Type'] = 'application/json';
+      call.body = body;
+    } else if (body !== undefined && body !== null) {
+      call.body = String(body);
     }
-    return response(host.http(JSON.stringify({
-      method: String(o.method || 'GET').toUpperCase(), url: String(o.url), headers,
-      body: body === undefined || body === null ? null : String(body)
-    })));
+    if (o.form !== undefined && o.form !== null) {
+      if (typeof o.form !== 'object') throw new TypeError('http: form должен быть объектом {поле: значение или файл}');
+      for (const h of Object.keys(headers)) if (h.toLowerCase() === 'content-type') delete headers[h];
+      call.form = [];
+      for (const [name, value] of Object.entries(o.form)) {
+        if (value === undefined || value === null) continue;
+        if (typeof value === 'object' && (held.has(value) || value.fileId)) call.form.push({ name, file: held.get(toFile(value)) });
+        else call.form.push({ name, value: typeof value === 'object' ? JSON.stringify(value) : String(value) });
+      }
+    }
+    return response(host.http(JSON.stringify(call)));
   }
 
   const http = Object.freeze({
@@ -466,7 +483,12 @@
     post: (url, body, o) => request(Object.assign({}, o || {}, { method: 'POST', url, body })),
     put: (url, body, o) => request(Object.assign({}, o || {}, { method: 'PUT', url, body })),
     patch: (url, body, o) => request(Object.assign({}, o || {}, { method: 'PATCH', url, body })),
-    delete: (url, o) => request(Object.assign({}, o || {}, { method: 'DELETE', url }))
+    delete: (url, o) => request(Object.assign({}, o || {}, { method: 'DELETE', url })),
+    download(url, o) {
+      const r = request(Object.assign({}, o || {}, { method: (o && o.method) || 'GET', url, file: true }));
+      if (!r.ok) throw new Error('http.download: сервер ответил ' + r.status);
+      return r.file(o && o.name);
+    }
   });
 
   const store = Object.freeze({

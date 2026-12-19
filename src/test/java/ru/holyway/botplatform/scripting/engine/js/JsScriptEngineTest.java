@@ -89,7 +89,7 @@ public class JsScriptEngineTest {
     if (!script.mayHandle(event)) {
       return HandleResult.SKIPPED;
     }
-    return script.run(event, services, record("x"), gateway, (m, u, h, b) ->
+    return script.run(event, services, record("x"), gateway, call ->
         new ScriptHttpClient.HttpResult(200, "{\"rate\": 90.5}", Map.of())).result();
   }
 
