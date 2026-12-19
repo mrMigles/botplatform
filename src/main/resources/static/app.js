@@ -1,4 +1,5 @@
 import { CodeEditor, highlight } from './editor.js';
+import { browseCatalog, publishTemplate } from './catalog.js';
 import { showStats } from './stats.js';
 
 const $ = id => document.getElementById(id);
@@ -139,7 +140,7 @@ function updateStatus() {
   if (state.dirty && s?.id) key = 'new';
   const [cls, text] = STATUS[key] || STATUS.active;
   $('statusDot').className = 'dot ' + cls;
-  $('statusText').textContent = state.dirty && s?.id ? 'не сохранён' : text;
+  $('statusText').textContent = state.dirty && s?.id ? 'не сохранён' : s?.catalogId ? 'копия' : text;
 }
 
 function scheduleValidation() {
@@ -276,7 +277,7 @@ async function newScript(example) {
   if (!(await guardDirty())) return;
   const engine = example?.engine || 'js';
   loadIntoEditor({
-    id: null, engine, name: example?.title || '', feature: '',
+    id: null, engine, catalogId: example?.catalogId, name: example?.title || '', feature: '',
     source: example?.source || TEMPLATES[engine], status: 'new',
   });
   setHash();
@@ -287,7 +288,7 @@ async function newScript(example) {
 async function save() {
   const s = state.current;
   if (!s || !state.chatId) return false;
-  const body = { engine: s.engine, source: editor.value, name: $('scriptName').value, feature: $('scriptFeature').value };
+  const body = { catalogId: s.catalogId, engine: s.engine, source: editor.value, name: $('scriptName').value, feature: $('scriptFeature').value };
   try {
     const saved = s.id
       ? await api('PUT', `/scripts/${encodeURIComponent(s.id)}`, body)
@@ -322,13 +323,13 @@ async function toggleEnabled() {
 async function deleteCurrent() {
   const s = state.current;
   if (!s?.id) return;
-  if (!(await confirmDialog('Удалить скрипт?', `«${s.name || s.title}» будет удалён из чата без возможности восстановления.`, 'Удалить', 'btn-danger'))) return;
+  if (!(await confirmDialog('Удалить скрипт?', `«${s.name || s.title}» переместится в корзину на 30 дней. Восстановить можно командой /trash в чате.`, 'Удалить', 'btn-danger'))) return;
   await api('DELETE', `/scripts/${encodeURIComponent(s.id)}`);
   state.dirty = false;
   state.current = null;
   await loadScripts();
   newScript();
-  toast('Скрипт удалён');
+  toast('В корзине на 30 дней. Восстановление — /trash в чате.');
 }
 
 function download() {
@@ -667,9 +668,11 @@ async function showAiResult(result, mode) {
 
 // ------------------------------------------------------------------ boot & auth
 
-function showLogin() {
+function showLogin(mini = false) {
   document.body.innerHTML = `<main class="auth-card"><div class="logo">⚡</div>
-    <h1>Редактор скриптов</h1><p>Чтобы войти, нажмите <b>🛠 Редактор</b> под <b>/list</b> в чате или отправьте <b>/web</b> — редактор откроется уже с входом через Telegram. Вход сохраняется на 30 дней.</p></main>`;
+    <h1>Редактор скриптов</h1>
+    ${mini ? '<p>Не удалось подтвердить вход через Telegram. Закройте окно и нажмите «Открыть» в профиле бота ещё раз.</p>' : ''}
+    <p>Чтобы войти, нажмите <b>🛠 Редактор</b> под <b>/list</b> в чате или отправьте <b>/web</b> — редактор откроется уже с входом через Telegram. Вход сохраняется на 30 дней.</p></main>`;
   document.body.className = 'auth-page';
 }
 
@@ -698,7 +701,33 @@ async function switchChat(chatId) {
   if ($('tab-errors').classList.contains('hidden') === false) loadErrors();
 }
 
+// Native Telegram launches the editor with signed initData in the URL fragment.
+// Never use the client-supplied user or chat as proof of identity.
+async function miniLogin() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const data = params.get('tgWebAppData') || window.Telegram?.WebApp?.initData;
+  if (!data) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  // An ordinary link with a copied fragment must not silently switch browser accounts.
+  if (!window.TelegramWebviewProxy && !window.external?.notify && !window.Telegram?.WebApp) return;
+  try {
+    if (window.Telegram?.WebApp) window.Telegram.WebApp.ready();
+    else if (window.TelegramWebviewProxy) window.TelegramWebviewProxy.postEvent('web_app_ready', '{}');
+    else window.external.notify(JSON.stringify({ eventType: 'web_app_ready', eventData: {} }));
+  } catch { /* Older clients may not implement the ready event. */ }
+  const response = await fetch('/mini-login', {
+    method: 'POST', credentials: 'same-origin', body: data,
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'X-BP-CSRF': '1' },
+  });
+  if (!response.ok) throw new AuthError('mini-login');
+}
+
 async function boot() {
+  try {
+    await miniLogin();
+  } catch {
+    return showLogin(true);
+  }
   try {
     state.me = await api('GET', '/me');
   } catch (e) {
@@ -742,7 +771,29 @@ $('scriptList').addEventListener('click', e => {
 });
 $('newScript').addEventListener('click', () => newScript());
 $('openExamples').addEventListener('click', () => showExamples().catch(handleError));
-$('examplesTop').addEventListener('click', () => showExamples().catch(handleError));
+const catalogUi = { api, esc, modal, toast, state, handleError };
+async function openCatalog() {
+  await editorReady;
+  if (!state.me || $('catalog')) return;
+  const choice = await browseCatalog(catalogUi);
+  if (!choice) return;
+  if (choice.chat !== state.chatId) {
+    $('chatSelect').value = choice.chat;
+    await switchChat(choice.chat);
+    if (choice.chat !== state.chatId) return;
+  }
+  await newScript({ ...choice.item, catalogId: choice.item.id });
+  if (state.current?.catalogId === choice.item.id) {
+    toast('Копия открыта в редакторе. Проверьте код и нажмите «Сохранить» для установки.');
+  }
+}
+for (const id of ['openCatalog', 'catalogTop']) {
+  $(id).addEventListener('click', () => openCatalog().catch(handleError));
+}
+function publish(personal) {
+  if (state.dirty) return toast('Сначала сохраните изменения в чате');
+  publishTemplate(catalogUi, personal).catch(handleError);
+}
 $('statsTop').addEventListener('click', () => showStats({ api, esc, handleError: e => { if (e instanceof AuthError) handleError(e); } }));
 $('saveBtn').addEventListener('click', () => save());
 $('runBtn').addEventListener('click', () => runCurrent());
@@ -764,6 +815,9 @@ $('moreBtn').addEventListener('click', e => showMenu(e.currentTarget, [
   ['🧪 Запустить тест', () => runCurrent()],
   ...(state.me?.aiEnabled ? [['🧠 Изменить с ИИ…', () => aiDialog('edit')], ['🛠 Исправить с ИИ', () => aiFix(state.lastProblem)]] : []),
   ['📄 Дублировать', () => newScript({ ...state.current, title: (state.current.name || 'Скрипт') + ' (копия)', engine: state.current.engine, source: editor.value })],
+  ...(state.me.chats.find(c => c.id === state.chatId)?.admin
+    ? [['★ Сохранить в личные', () => publish(true)]] : []),
+  ...(state.me.botAdmin ? [['📚 Опубликовать в каталоге', () => publish(false)]] : []),
   ['⬇️ Скачать файл', download],
   ['🗑 Удалить', () => deleteCurrent().catch(handleError), !state.current?.id],
 ]));
@@ -821,4 +875,4 @@ if (window.visualViewport) {
 }
 
 renderAccessory();
-boot();
+const editorReady = boot();

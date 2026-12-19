@@ -63,6 +63,18 @@ class AiAgentWebTest {
   }
 
   @Test
+  void catalogDescriptionUsesSharedQuotaAndFallsBackOnProviderFailure() {
+    FakeLlm llm = new FakeLlm("Отвечает на команду /ping");
+    AiAgentService agent = agent(llm, new MemoryAiRequestStore());
+    assertEquals("Отвечает на команду /ping", agent.catalogDescription("-100", 5, "code"));
+    assertEquals("code", llm.calls.getFirst().getFirst().content());
+    assertNull(agent.catalogDescription("-100", 5, "code"));
+    assertEquals(1, llm.calls.size());
+    assertNull(agent(new FakeLlm(), new MemoryAiRequestStore())
+        .catalogDescription("-100", 6, "code"));
+  }
+
+  @Test
   void loopFeedsTestFailuresBackUntilItPasses() throws Exception {
     FakeLlm llm = new FakeLlm(BROKEN, FIXED);
     AiAgentService agent = agent(llm, new MemoryAiRequestStore());

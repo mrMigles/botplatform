@@ -18,6 +18,9 @@ import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestParam;
+import ru.holyway.botplatform.scripting.ScriptCatalog;
+import ru.holyway.botplatform.storage.CatalogStore.Entry;
 import ru.holyway.botplatform.ai.AiAgentService;
 import ru.holyway.botplatform.ai.ScriptTestHarness;
 import ru.holyway.botplatform.command.ScriptDescriber;
@@ -79,7 +82,8 @@ public class ApiController {
                           long executions, long errors, long avgMillis, boolean canManage) {
   }
 
-  public record ScriptRequest(String engine, String source, String name, String feature) {
+  public record ScriptRequest(String engine, String source, String name, String feature,
+                              String catalogId) {
   }
 
   public record ValidateRequest(String chatId, String engine, String source) {
@@ -93,6 +97,7 @@ public class ApiController {
   private final ScriptViews views;
   private final ErrorLogStore errors;
   private final ExamplesCatalog examples;
+  private final ScriptCatalog catalog;
   private final GroovyDslEngine groovy;
   private final JsScriptEngine js;
   private final SecretStore secrets;
@@ -105,7 +110,8 @@ public class ApiController {
       .expireAfterAccess(Duration.ofMinutes(30)).maximumSize(2_000).build();
 
   public ApiController(ScriptRuntime runtime, WebAccess access, ScriptViews views,
-                       ErrorLogStore errors, ExamplesCatalog examples, GroovyDslEngine groovy,
+                       ErrorLogStore errors, ExamplesCatalog examples, ScriptCatalog catalog,
+                       GroovyDslEngine groovy,
                        JsScriptEngine js, SecretStore secrets, ScriptHttpClient http,
                        BotProperties properties,
                        org.springframework.beans.factory.ObjectProvider<AiAgentService> ai,
@@ -117,6 +123,7 @@ public class ApiController {
     this.views = views;
     this.errors = errors;
     this.examples = examples;
+    this.catalog = catalog;
     this.groovy = groovy;
     this.js = js;
     this.secrets = secrets;
@@ -182,6 +189,106 @@ public class ApiController {
     }).toList();
   }
 
+  public record Publication(String scriptId, boolean personal, String title, String description,
+                            String expectedSource) { }
+
+  public record Template(String id, boolean personal, String title, String description,
+                         String engine, String source) {
+    static Template from(Entry e) {
+      return new Template(e.id(), e.personal(), e.title(), e.description(), e.engine(), e.source());
+    }
+  }
+
+  @GetMapping("/catalog")
+  public List<ScriptCatalog.Item> catalog(@RequestAttribute(WebUser.ATTRIBUTE) WebUser user,
+                                         @RequestParam(defaultValue = "") String q) {
+    return catalog.search(user.id(), q);
+  }
+
+  private Entry entry(WebUser user, String id) {
+    return catalog.find(user.id(), id).orElseThrow(() ->
+        new ApiException(HttpStatus.NOT_FOUND, "Скрипт не найден в каталоге"));
+  }
+
+  @GetMapping("/catalog/{id}")
+  public Template template(@RequestAttribute(WebUser.ATTRIBUTE) WebUser user,
+                           @PathVariable String id) {
+    return Template.from(entry(user, id));
+  }
+
+  private void requirePublisher(WebUser user) {
+    if (!access.isBotAdmin(user)) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "Общий каталог меняет администратор бота");
+    }
+  }
+
+  @PostMapping("/catalog")
+  public Template publish(@RequestAttribute(WebUser.ATTRIBUTE) WebUser user,
+                          @RequestBody Publication body) {
+    if (!body.personal()) requirePublisher(user);
+    if (blank(body.scriptId()) == null) throw new IllegalArgumentException("Выберите скрипт");
+    LoadedScript script = find(body.scriptId());
+    ScriptRecord r = script.record();
+    requireView(user, r.chatId());
+    requireManage(user, script);
+    if (body.personal() && !access.isChatAdmin(user, r.chatId())) {
+      throw new ApiException(HttpStatus.FORBIDDEN, "Сохранить может администратор чата");
+    }
+    if (body.expectedSource() != null && !body.expectedSource().equals(r.source())) {
+      throw new ApiException(HttpStatus.CONFLICT, "Код изменился. Обновите страницу и проверьте его");
+    }
+    checkTemplate(user, r.engine(), r.source());
+    var summary = ScriptDescriber.describe(script);
+    String title = blank(body.title()) == null ? summary.title() : body.title().strip();
+    String description = blank(body.description());
+    if (description == null && r.origin() != null && r.origin().startsWith("catalog:")) {
+      description = catalog.find(user.id(), r.origin().split(":", 3)[1])
+          .filter(e -> e.source().strip().equals(r.source().strip()))
+          .map(Entry::description).orElse(null);
+    }
+    if (description == null) {
+      AiAgentService agent = ai.getIfAvailable();
+      if (agent != null) description = agent.catalogDescription(r.chatId(), user.id(), r.source());
+    }
+    if (description == null) {
+      description = summary.triggers().isEmpty() ? title : summary.triggersLine();
+    }
+    return Template.from(catalog.save(null, user.id(), body.personal(), limited(title, 80),
+        limited(description, 400), r.engine(), r.source()));
+  }
+
+  private static String limited(String value, int max) {
+    if (blank(value) == null) throw new IllegalArgumentException("Заполните название и описание");
+    return value.strip().substring(0, Math.min(value.strip().length(), max));
+  }
+
+  private void checkTemplate(WebUser user, String engine, String source) {
+    Map<String, Object> result = validate(user, new ValidateRequest(null, engine, source));
+    if (!Boolean.TRUE.equals(result.get("ok"))) {
+      throw new IllegalArgumentException(String.valueOf(result.get("error")));
+    }
+  }
+
+  @PutMapping("/catalog/{id}")
+  public Template revise(@RequestAttribute(WebUser.ATTRIBUTE) WebUser user,
+                         @PathVariable String id, @RequestBody Template body) {
+    requirePublisher(user);
+    Entry old = entry(user, id);
+    if (old.personal()) throw new IllegalArgumentException("Личную копию можно только удалить");
+    checkTemplate(user, old.engine(), body.source());
+    return Template.from(catalog.save(old, user.id(), false, limited(body.title(), 80),
+        limited(body.description(), 400), old.engine(), body.source()));
+  }
+
+  @DeleteMapping("/catalog/{id}")
+  public ResponseEntity<Void> removeTemplate(@RequestAttribute(WebUser.ATTRIBUTE) WebUser user,
+                                             @PathVariable String id) {
+    Entry old = entry(user, id);
+    if (!old.personal()) requirePublisher(user);
+    catalog.delete(old);
+    return ResponseEntity.noContent().build();
+  }
+
   @GetMapping("/examples")
   public List<ExamplesCatalog.Example> examples() {
     return examples.all();
@@ -203,7 +310,8 @@ public class ApiController {
     requireView(user, chatId);
     String engine = engine(body.engine());
     LoadedScript created = runtime.create(chatId, engine, body.source(), user.id(),
-        blank(body.feature()), blank(body.name()), "web");
+        blank(body.feature()), blank(body.name()),
+        body.catalogId() == null ? "web" : entry(user, body.catalogId()).originFor(user.id()));
     notifier.notify(user, created, WebChangeNotifier.Change.CREATED);
     return dto(created, Map.of(), user);
   }
@@ -252,9 +360,10 @@ public class ApiController {
                                      @PathVariable String id) {
     LoadedScript script = find(id);
     requireManage(user, script);
-    if (runtime.delete(id)) {
-      notifier.notify(user, script, WebChangeNotifier.Change.DELETED);
+    if (views.archive(script, user.id()).isEmpty()) {
+      throw new ApiException(HttpStatus.CONFLICT, "Скрипт изменился. Обновите страницу.");
     }
+    notifier.notify(user, script, WebChangeNotifier.Change.DELETED);
     return ResponseEntity.noContent().build();
   }
 

@@ -28,6 +28,7 @@ import ru.holyway.botplatform.storage.ScriptStore;
 import ru.holyway.botplatform.storage.SecretStore;
 import ru.holyway.botplatform.storage.StatsStore;
 import ru.holyway.botplatform.scripting.ExamplesCatalog;
+import ru.holyway.botplatform.scripting.ScriptCatalog;
 import ru.holyway.botplatform.telegram.InlineCatalog;
 import ru.holyway.botplatform.telegram.TelegramBot;
 import ru.holyway.botplatform.telegram.UpdateRouter;
@@ -97,15 +98,16 @@ public class BotConfiguration {
 
   @Bean
   public ScriptViews scriptViews(StatsStore statsStore, StatsCollector stats,
-                                 PermissionService permissions, BotProperties properties) {
-    return new ScriptViews(statsStore, stats, permissions, properties);
+                                 PermissionService permissions, BotProperties properties,
+                                 ScriptRuntime runtime) {
+    return new ScriptViews(statsStore, stats, permissions, properties, runtime);
   }
 
   @Bean
   public CommandRouter commandRouter(BotProperties properties, ScriptRuntime runtime,
                                      ScriptViews views, ErrorLogStore errors,
                                      SecretStore secrets, PermissionService permissions,
-                                     List<CommandPlugin> plugins) {
+                                     List<CommandPlugin> plugins, InlineCatalog inline) {
     CommandRouter router = new CommandRouter(properties.telegram().username());
     ScriptCommands scripts = new ScriptCommands(runtime, views, errors,
         properties.telegram().username());
@@ -117,6 +119,9 @@ public class BotConfiguration {
         .register(HelpCommands.jsExamples())
         .register(HelpCommands.scriptHelp())
         .register(HelpCommands.scriptExamples())
+        .register(inline)
+        .register(scripts.shareCommand())
+        .register(scripts.trashCommand())
         .register(scripts.removeCommand())
         .register(scripts.whoCommand())
         .register(scripts.clearCommand())
@@ -130,10 +135,17 @@ public class BotConfiguration {
   }
 
   @Bean
-  public ExamplesCatalog examplesCatalog(TelegramBot bot) {
-    ExamplesCatalog catalog = new ExamplesCatalog();
-    bot.setInlineHandler(new InlineCatalog(catalog, bot));
-    return catalog;
+  public ExamplesCatalog examplesCatalog() {
+    return new ExamplesCatalog();
+  }
+
+  @Bean
+  public InlineCatalog inlineCatalog(ScriptCatalog catalog, TelegramBot bot, ScriptRuntime runtime,
+                                     ScriptViews views, BotProperties properties) {
+    InlineCatalog inline = new InlineCatalog(catalog, bot, runtime, views,
+        properties.telegram().username());
+    bot.setInlineHandler(inline);
+    return inline;
   }
 
   @Bean

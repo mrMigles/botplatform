@@ -2,6 +2,8 @@ package ru.holyway.botplatform.command;
 
 import ru.holyway.botplatform.config.BotProperties;
 import ru.holyway.botplatform.runtime.PermissionService;
+import ru.holyway.botplatform.runtime.ScriptRuntime;
+import ru.holyway.botplatform.storage.ScriptStore.Deleted;
 import ru.holyway.botplatform.runtime.ScriptRuntime.LoadedScript;
 import ru.holyway.botplatform.stats.StatsCollector;
 import ru.holyway.botplatform.storage.ScriptRecord;
@@ -34,13 +36,15 @@ public class ScriptViews {
     }
   }
 
+  private final ScriptRuntime runtime;
   private final StatsStore statsStore;
   private final StatsCollector stats;
   private final PermissionService permissions;
   private final DateTimeFormatter dates;
 
   public ScriptViews(StatsStore statsStore, StatsCollector stats, PermissionService permissions,
-                     BotProperties properties) {
+                     BotProperties properties, ScriptRuntime runtime) {
+    this.runtime = runtime;
     this.statsStore = statsStore;
     this.stats = stats;
     this.permissions = permissions;
@@ -144,22 +148,50 @@ public class ScriptViews {
     return text.toString();
   }
 
-  /** Longest share message Telegram accepts (4096) with some room. */
-  static final int MAX_SHARE = 4000;
-
-  /**
-   * The text that installs the script wherever it is sent or forwarded: "/js code" for v2,
-   * the bare "script()..." source for v1. Null when the code does not fit into a message.
-   */
-  public static String shareText(ScriptRecord r) {
-    String text = ScriptRecord.ENGINE_JS.equals(r.engine()) ? "/js " + r.source() : r.source();
-    return text.length() > MAX_SHARE ? null : text;
-  }
-
   /** Marks a card whose code was cut: the full source is then taken from the script itself. */
   static final String CUT_NOTE = "Код обрезан — полный текст кнопкой «📄 Файлом».";
 
-  public static Keyboard cardKeyboard(LoadedScript s, boolean backToList) {
+  /** Capture the display title while the compiled triggers are still available. */
+  public java.util.Optional<Deleted> archive(LoadedScript script, long user) {
+    return runtime.archive(script, user, ScriptDescriber.describe(script).title());
+  }
+
+  /** Keep a durable receipt even when the originating menu is closed or used again. */
+  public String deletion(Deleted entry) {
+    return deletedSummary(entry) + "\nВ корзине до "
+        + formatTime(entry.at().plus(30, ChronoUnit.DAYS)) + " · /trash";
+  }
+
+  public String deletedSummary(Deleted entry) {
+    var r = entry.script();
+    String title = entry.title();
+    String original = entry.messageId() != null && r.chatId().startsWith("-100")
+        ? " · <a href=\"https://t.me/c/" + r.chatId().substring(4) + "/" + entry.messageId()
+            + "\">Исходное сообщение</a>" : "";
+    return "🗑 <b>Скрипт удалён</b> · #" + r.id() + "\n«"
+        + Html.escape(Html.truncate(title, 100)) + "» · " + engineLabel(r)
+        + (r.feature() != null && !r.feature().equals(title)
+            ? "\n📦 " + Html.escape(Html.truncate(r.feature(), 80)) : "")
+        + "\nАвтор " + Html.code(String.valueOf(r.ownerId())) + " · удалил "
+        + Html.code(String.valueOf(entry.deletedBy())) + original;
+  }
+
+  public void rememberCreation(LoadedScript script, int messageId) {
+    runtime.rememberMessage(script.record().id(), messageId);
+  }
+
+  public static Keyboard restoreButton(String id) {
+    return Keyboard.create().button("↩️ Восстановить", "bp:restore:" + id);
+  }
+
+  public static String shareTitle(List<LoadedScript> scripts) {
+    LoadedScript first = scripts.getFirst();
+    String feature = first.record().feature();
+    String title = feature == null ? ScriptDescriber.describe(first).title() : feature;
+    return Html.truncate(title == null ? "Набор скриптов" : title, 100);
+  }
+
+  public Keyboard cardKeyboard(LoadedScript s, boolean backToList) {
     String id = s.record().id();
     Keyboard keyboard = Keyboard.create()
         .button(s.record().enabled() ? "⏸ Выключить" : "▶️ Включить", "bp:t:" + id)
@@ -168,7 +200,7 @@ public class ScriptViews {
         .button("📄 Файлом", "bp:c:" + id)
         .button("⚠️ Ошибки", "bp:e:" + id)
         .row()
-        .button("📤 Поделиться", "bp:S:" + id)
+        .share(runtime.share(List.of(s)))
         .row();
     if (webEnabled) {
       keyboard.editor("🛠 Открыть в редакторе", s.record().chatId(), id).row();
@@ -193,6 +225,7 @@ public class ScriptViews {
   }
 
   static String originText(String origin) {
+    if (origin != null && origin.startsWith("catalog:")) return "каталог";
     if (origin == null) {
       return "чат";
     }

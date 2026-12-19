@@ -52,7 +52,7 @@ final class CommandHarness {
     when(permissions.isChatAdmin(any(), org.mockito.ArgumentMatchers.anyLong())).thenAnswer(
         inv -> ((long) inv.getArgument(1)) == ADMIN
             || inv.getArgument(0).equals(String.valueOf((long) inv.getArgument(1))));
-    views = new ScriptViews(fixture.statsStore, fixture.stats, permissions, fixture.properties);
+    views = new ScriptViews(fixture.statsStore, fixture.stats, permissions, fixture.properties, runtime);
     commands = new ScriptCommands(runtime, views, fixture.errors, "TestBot");
     list = new ScriptListUi(runtime, views, fixture.errors);
     router = new CommandRouter("TestBot")
@@ -74,6 +74,8 @@ final class CommandHarness {
             ctx.send("JS HELP", null);
           }
         }))
+        .register(commands.shareCommand())
+        .register(commands.trashCommand())
         .register(commands.removeCommand())
         .register(commands.whoCommand())
         .register(commands.clearCommand())
@@ -110,7 +112,12 @@ final class CommandHarness {
 
   /** A button press on a bot message with id {@code messageId} in the test chat. */
   void press(long userId, int messageId, String data) {
-    Message botMessage = RuntimeTestSupport.message("bot", 1, messageId);
+    pressIn(CHAT, userId, messageId, data);
+  }
+
+  void pressIn(String chat, long userId, int messageId, String data) {
+    Message botMessage = RuntimeTestSupport.message(Long.parseLong(chat), "supergroup",
+        "bot", 1, messageId);
     CallbackQuery query = new CallbackQuery();
     query.setId("cb-" + data);
     query.setData(data);
@@ -183,7 +190,7 @@ final class CommandHarness {
 
   static List<String> callbackData(org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboard markup) {
     return ((InlineKeyboardMarkup) markup).getKeyboard().stream().flatMap(List::stream)
-        .map(InlineKeyboardButton::getCallbackData).toList();
+        .map(InlineKeyboardButton::getCallbackData).filter(java.util.Objects::nonNull).toList();
   }
 
   static List<String> labels(org.telegram.telegrambots.meta.api.objects.replykeyboard.ReplyKeyboard markup) {

@@ -18,6 +18,9 @@ import ru.holyway.botplatform.storage.ErrorLogStore;
 import ru.holyway.botplatform.storage.ScriptError;
 import ru.holyway.botplatform.storage.ScriptRecord;
 import ru.holyway.botplatform.storage.ScriptStore;
+import ru.holyway.botplatform.storage.ScriptStore.Deleted;
+import ru.holyway.botplatform.storage.ScriptStore.Revision;
+import ru.holyway.botplatform.storage.ScriptStore.Share;
 import ru.holyway.botplatform.telegram.TelegramMessageEntity;
 
 import java.time.Instant;
@@ -317,6 +320,115 @@ public class ScriptRuntime {
     put(loaded);
     schedule(loaded);
     return Optional.of(loaded);
+  }
+
+  private static final java.time.Duration RETENTION = java.time.Duration.ofDays(30);
+
+  /** A random bearer reference, never a script id supplied by a recipient. */
+  public String share(List<LoadedScript> scripts) {
+    String token = java.util.UUID.randomUUID().toString().replace("-", "");
+    List<Revision> versions = scripts.stream().map(LoadedScript::record)
+        .map(r -> new Revision(r.id(), r.updatedAt())).toList();
+    store.saveShare(new Share(token, scripts.getFirst().record().chatId(), versions, now()));
+    return token;
+  }
+
+  public synchronized List<LoadedScript> shared(String token) {
+    if (!token.matches("[0-9a-f]{32}")) return List.of();
+    Share share = store.share(token).filter(s -> s.at().isAfter(now().minus(RETENTION)))
+        .orElse(null);
+    if (share == null) return List.of();
+    List<LoadedScript> result = new ArrayList<>();
+    for (Revision version : share.scripts()) {
+      LoadedScript script = byId.get(version.id());
+      if (script == null || !share.chatId().equals(script.record.chatId())
+          || !Objects.equals(version.updatedAt(), script.record.updatedAt())) return List.of();
+      result.add(script);
+    }
+    return List.copyOf(result);
+  }
+
+  /** Validate the whole feature before enabling any handler or schedule. */
+  public synchronized List<LoadedScript> installShared(String chatId, long user, String token)
+      throws LimitExceededException, ScriptCompileException {
+    List<LoadedScript> scripts = shared(token);
+    if (scripts.isEmpty()) throw new LimitExceededException("Ссылка устарела. Запросите новую.");
+    if (list(chatId).size() + scripts.size() > properties.scripts().maxPerChat()) {
+      throw new LimitExceededException("В чате не хватает места для всех скриптов");
+    }
+    String feature = scripts.getFirst().record.feature();
+    if (feature != null && list(chatId).stream().anyMatch(s -> feature.equals(s.record.feature()))) {
+      throw new LimitExceededException("В чате уже есть фича с таким названием. Проверьте /list");
+    }
+    List<LoadedScript> ready = new ArrayList<>();
+    for (var script : scripts) {
+      ScriptRecord original = script.record;
+      validate(chatId, original.source(), null);
+      Instant time = now();
+      var copy = new ScriptRecord(null, chatId, original.engine(), original.source(), user,
+          feature, original.name(), original.enabled(), "share", time, time);
+      ready.add(new LoadedScript(copy, engine(copy.engine()).compile(copy, true), null, next()));
+    }
+    List<LoadedScript> installed = new ArrayList<>();
+    try {
+      for (var script : ready) {
+        installed.add(new LoadedScript(store.insert(script.record), script.compiled, null, next()));
+      }
+      installed.forEach(this::put);
+      installed.forEach(this::schedule);
+      return installed;
+    } catch (RuntimeException failure) {
+      for (var script : installed) {
+        store.delete(script.record.id());
+        if (byId.containsKey(script.record.id())) remove(script);
+      }
+      throw failure;
+    }
+  }
+
+  public synchronized void rememberMessage(String id, Integer messageId) {
+    if (messageId == null || !byId.containsKey(id)) return;
+    try {
+      store.rememberMessage(id, messageId);
+    } catch (RuntimeException e) {
+      // Creating the script already succeeded. A missing backlink must not prompt a retry.
+      LOGGER.warn("Could not record the original message for script {}", id);
+    }
+  }
+
+  public List<Deleted> trash(String chatId) {
+    Instant cutoff = now().minus(RETENTION);
+    return store.trash(chatId).stream().filter(d -> d.at().isAfter(cutoff))
+        .filter(d -> !byId.containsKey(d.id()))
+        .sorted(Comparator.comparing(Deleted::at).reversed()).toList();
+  }
+
+  /** Only explicit user deletions go to the trash, never failed installs or AI revisions. */
+  public synchronized Optional<Deleted> archive(LoadedScript expected, long user, String title) {
+    String id = expected.record.id();
+    if (byId.get(id) != expected) return Optional.empty();
+    Deleted entry = new Deleted(id, expected.record, title, user, now(), store.originalMessage(id));
+    store.archive(entry);
+    delete(id);
+    return Optional.of(entry);
+  }
+
+  /** A fresh id keeps stale destructive buttons from acting on a restored script. */
+  public synchronized LoadedScript restore(String chatId, String id, long user)
+      throws LimitExceededException, ScriptCompileException {
+    Deleted entry = trash(chatId).stream().filter(d -> id.equals(d.id())).findFirst()
+        .orElseThrow(() -> new LimitExceededException("Скрипта уже нет в корзине"));
+    ScriptRecord r = entry.script();
+    validate(chatId, r.source(), null);
+    // Never run someone else's code with an administrator's privileges on a single tap.
+    ScriptRecord copy = new ScriptRecord(null, chatId, r.engine(), r.source(), user, r.feature(),
+        r.name(), r.enabled() && r.ownerId() == user, r.origin(), now(), now());
+    CompiledScript compiled = engine(copy.engine()).compile(copy, true);
+    var restored = new LoadedScript(store.insert(copy), compiled, null, next());
+    put(restored);
+    schedule(restored);
+    store.forget(id);
+    return restored;
   }
 
   public synchronized boolean delete(String id) {

@@ -28,10 +28,13 @@ public class TelegramLoginVerifier {
   }
 
   private final byte[] key;
+  private final byte[] miniKey;
   private final Duration maxAge;
 
   public TelegramLoginVerifier(String botToken, Duration maxAge) {
     this.key = botToken == null || botToken.isBlank() ? null : sha256(botToken);
+    this.miniKey = key == null ? null
+        : hmac("WebAppData".getBytes(StandardCharsets.UTF_8), botToken);
     this.maxAge = maxAge;
   }
 
@@ -47,7 +50,7 @@ public class TelegramLoginVerifier {
           params.keySet()));
       return Optional.empty();
     }
-    byte[] expected = hmac(dataCheckString(params));
+    byte[] expected = hmac(key, dataCheckString(params));
     if (!MessageDigest.isEqual(expected, HexFormat.of().parseHex(hash))) {
       LOGGER.info("Telegram login rejected: bad signature (fields {})",
           new java.util.TreeSet<>(params.keySet()));
@@ -77,10 +80,45 @@ public class TelegramLoginVerifier {
   /** Test helper: the hash Telegram would compute. */
   static String sign(String botToken, Map<String, String> fields) {
     TelegramLoginVerifier v = new TelegramLoginVerifier(botToken, Duration.ZERO);
-    return HexFormat.of().formatHex(v.hmac(dataCheckString(fields)));
+    return HexFormat.of().formatHex(hmac(v.key, dataCheckString(fields)));
   }
 
-  private byte[] hmac(String data) {
+  /** Mini App initData has its own key and includes chat and signature in the signed fields. */
+  public Optional<TelegramUser> verifyMiniApp(Map<String, String> params, Instant now) {
+    String hash = params.getOrDefault("hash", "");
+    String date = params.getOrDefault("auth_date", "");
+    if (miniKey == null || !hash.matches("[0-9a-f]{64}") || !date.matches("[0-9]{1,12}")) {
+      return Optional.empty();
+    }
+    Instant issued = Instant.ofEpochSecond(Long.parseLong(date));
+    if (issued.isBefore(now.minusSeconds(600)) || issued.isAfter(now.plusSeconds(60))) {
+      return Optional.empty();
+    }
+    StringJoiner data = new StringJoiner("\n");
+    for (var field : new java.util.TreeMap<>(params).entrySet()) {
+      if (field.getKey().equals("hash")) continue;
+      String value = field.getValue();
+      if (!field.getKey().matches("[a-zA-Z0-9_]+") || value == null
+          || value.contains("\n") || value.contains("\r")) return Optional.empty();
+      data.add(field.getKey() + "=" + value);
+    }
+    if (!MessageDigest.isEqual(hmac(miniKey, data.toString()), HexFormat.of().parseHex(hash))) {
+      return Optional.empty();
+    }
+    try {
+      var user = new com.fasterxml.jackson.databind.ObjectMapper().readTree(params.get("user"));
+      var id = user.path("id");
+      if (!id.isIntegralNumber() || !id.canConvertToLong() || id.asLong() <= 0) {
+        return Optional.empty();
+      }
+      return Optional.of(new TelegramUser(id.asLong(), user.path("first_name").asText(null),
+          user.path("username").asText(null)));
+    } catch (java.io.IOException | IllegalArgumentException e) {
+      return Optional.empty();
+    }
+  }
+
+  private static byte[] hmac(byte[] key, String data) {
     try {
       Mac mac = Mac.getInstance("HmacSHA256");
       mac.init(new SecretKeySpec(key, "HmacSHA256"));
