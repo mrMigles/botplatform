@@ -60,8 +60,8 @@ public record BotProperties(
       @DefaultValue("100") int maxPerChat,
       /* Maximum source length of a single script. */
       @DefaultValue("20000") int maxSourceLength,
-      /* Wall clock limit for a single JS (v2) handler execution. */
-      @DefaultValue("10s") Duration jsTimeout,
+      /* Wall clock limit for a single JS (v2) handler execution (downloads, conversions, uploads included). */
+      @DefaultValue("60s") Duration jsTimeout,
       /* Statement limit for a single JS (v2) execution, protects from endless loops. */
       @DefaultValue("2000000") long jsStatementLimit,
       /* Maximum string length inside JS (protects heap from `s += s` bombs). */

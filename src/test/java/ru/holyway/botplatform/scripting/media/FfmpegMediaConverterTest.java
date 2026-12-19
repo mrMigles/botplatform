@@ -16,7 +16,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 public class FfmpegMediaConverterTest {
 
   static final FfmpegMediaConverter CONVERTER = new FfmpegMediaConverter("ffmpeg",
-      Duration.ofSeconds(20), 5_000_000, 2);
+      Duration.ofSeconds(20), 5_000_000, Duration.ofMinutes(2));
 
   @BeforeAll
   static void ffmpegInstalled() {
@@ -32,9 +32,13 @@ public class FfmpegMediaConverterTest {
 
   /** One second of a 440 Hz tone, 16 bit PCM, 44.1 kHz stereo. */
   public static byte[] wav() {
+    return wav(1);
+  }
+
+  static byte[] wav(int seconds) {
     int rate = 44100;
     int channels = 2;
-    int samples = rate;
+    int samples = rate * seconds;
     ByteBuffer data = ByteBuffer.allocate(samples * channels * 2).order(ByteOrder.LITTLE_ENDIAN);
     for (int i = 0; i < samples; i++) {
       short value = (short) (Math.sin(2 * Math.PI * 440 * i / rate) * 8000);
@@ -85,5 +89,14 @@ public class FfmpegMediaConverterTest {
   @Test
   void unknownTargetIsRejected() {
     assertThrows(IllegalArgumentException.class, () -> CONVERTER.convert(wav(), "flac"));
+  }
+
+  @Test
+  void longMediaIsCutToTheMaximumDuration() throws Exception {
+    FfmpegMediaConverter shortLimit = new FfmpegMediaConverter("ffmpeg", Duration.ofSeconds(20),
+        5_000_000, Duration.ofSeconds(1));
+    byte[] cut = shortLimit.convert(wav(4), "mp3").data();
+    byte[] full = CONVERTER.convert(wav(4), "mp3").data();
+    assertTrue(cut.length * 3 < full.length, cut.length + " vs " + full.length);
   }
 }

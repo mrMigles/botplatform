@@ -6,15 +6,14 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 /**
  * Runs the {@code ffmpeg} binary on a temporary copy of the file. The input is untrusted, so
  * ffmpeg may only read the local temp file ({@code protocol_whitelist}) through a fixed list of
  * plain media demuxers ({@code format_whitelist}: no playlists, no concat lists, nothing that
- * could reference other files or URLs). Output size and run time are bounded, and only a few
- * conversions run at the same time.
+ * could reference other files or URLs). Output size, output duration and run time are bounded.
+ * Conversions run on the worker thread of the script: no extra pool, one at a time per worker.
  */
 public class FfmpegMediaConverter implements MediaConverter {
 
@@ -24,20 +23,20 @@ public class FfmpegMediaConverter implements MediaConverter {
   private final String binary;
   private final Duration timeout;
   private final long maxOutputBytes;
-  private final Semaphore slots;
+  private final Duration maxMediaDuration;
 
   public FfmpegMediaConverter(String binary, Duration timeout, long maxOutputBytes,
-                              int concurrent) {
+                              Duration maxMediaDuration) {
     this.binary = binary == null || binary.isBlank() ? "ffmpeg" : binary;
     this.timeout = timeout;
     this.maxOutputBytes = maxOutputBytes;
-    this.slots = new Semaphore(Math.max(1, concurrent));
+    this.maxMediaDuration = maxMediaDuration;
   }
 
-  /** ffmpeg from {@code FFMPEG_PATH} or {@code PATH}, 20 s, 20 MB, 2 at a time. */
+  /** ffmpeg from {@code FFMPEG_PATH} or {@code PATH}: 60 s, 20 MB, the first 2 minutes. */
   public static FfmpegMediaConverter fromEnvironment() {
-    return new FfmpegMediaConverter(System.getenv("FFMPEG_PATH"), Duration.ofSeconds(20),
-        20L * 1024 * 1024, 2);
+    return new FfmpegMediaConverter(System.getenv("FFMPEG_PATH"), Duration.ofSeconds(60),
+        20L * 1024 * 1024, Duration.ofMinutes(2));
   }
 
   List<String> command(Path in, Path out, String target) {
@@ -45,6 +44,7 @@ public class FfmpegMediaConverter implements MediaConverter {
         "-nostdin", "-y", "-threads", "1",
         "-protocol_whitelist", "file", "-format_whitelist", FORMATS,
         "-i", in.toString(),
+        "-t", String.valueOf(maxMediaDuration.toSeconds()),
         "-vn", "-sn", "-dn", "-map_metadata", "-1", "-fs", String.valueOf(maxOutputBytes)));
     if (target.equals("voice")) {
       cmd.addAll(List.of("-ac", "1", "-ar", "48000", "-c:a", "libopus", "-b:a", "48k",
@@ -61,9 +61,6 @@ public class FfmpegMediaConverter implements MediaConverter {
     String kind = MediaConverter.normalizeTarget(target);
     if (input == null || input.length == 0) {
       throw new IllegalArgumentException("Пустой файл");
-    }
-    if (!slots.tryAcquire(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
-      throw new IllegalStateException("Конвертер занят, попробуйте позже");
     }
     Path dir = Files.createTempDirectory("botmedia");
     try {
@@ -100,7 +97,6 @@ public class FfmpegMediaConverter implements MediaConverter {
       return kind.equals("voice") ? new Result(data, "ogg", "audio/ogg")
           : new Result(data, "mp3", "audio/mpeg");
     } finally {
-      slots.release();
       try (var files = Files.list(dir)) {
         files.forEach(p -> p.toFile().delete());
       } catch (IOException ignored) {

@@ -45,8 +45,11 @@ public final class JsHost {
   private static final int MAX_LOG_LINES = 50;
   /** Bot API getFile limit. */
   static final long MAX_FILE_BYTES = 20L * 1024 * 1024;
-  /** All files one execution may hold in memory (downloaded, converted, generated). */
-  static final long MAX_FILES_TOTAL = 60L * 1024 * 1024;
+  /**
+   * File buffer of one execution (downloaded, converted, generated files together). A worker
+   * runs the updates of its queue one at a time, so this is the buffer of each worker queue.
+   */
+  static final long MAX_FILES_TOTAL = 50L * 1024 * 1024;
   static final int MAX_FILES = 10;
   private static final java.util.Set<String> FILE_KINDS = java.util.Set.of("document", "audio",
       "voice", "photo", "video", "animation");
@@ -469,7 +472,8 @@ public final class JsHost {
       throw new ScriptLimitException("Файл больше " + MAX_FILE_BYTES / (1024 * 1024) + " МБ");
     }
     if (filesBytes + data.length > MAX_FILES_TOTAL) {
-      throw new ScriptLimitException("Слишком много данных в файлах за одно выполнение");
+      throw new ScriptLimitException("Файлы за одно выполнение больше "
+          + MAX_FILES_TOTAL / (1024 * 1024) + " МБ");
     }
     filesBytes += data.length;
     files.add(new Blob(data, name, mimeType));

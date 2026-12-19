@@ -55,7 +55,7 @@ Data:
 - store.getJson(key, fallback), store.setJson(key, object), store.all() -> object of all keys
 - secrets.get('NAME') -> string or null
 
-Files and audio (inside handlers; up to 20 MB per file, 10 files per event):
+Files and audio (inside handlers; up to 20 MB per file, 10 files and 50 MB per event; converted audio is cut to the first 2 minutes):
 - attachment a (m.file etc.): a.kind ('document'|'audio'|'voice'|'video'|'videoNote'|'animation'|'photo'), a.name, a.ext (lowercase, without dot, from name or MIME), a.mimeType, a.size, a.duration, a.fileId; a.download() -> file object; a.toVoice(), a.toMp3() -> converted file object
 - file object f: f.name, f.mimeType, f.size, f.text() (UTF-8, <= 1 MB), f.base64() (<= 3 MB, e.g. for JSON APIs), f.toVoice(), f.toMp3(), f.convert('voice'|'mp3')
 - files.download(attachment | fileId) -> f; files.fromText(text, 'name.csv', mime?) -> f (send with chat.sendDocument)

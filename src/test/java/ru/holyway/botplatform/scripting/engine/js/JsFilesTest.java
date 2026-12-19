@@ -138,7 +138,7 @@ class JsFilesTest {
     org.junit.jupiter.api.Assumptions.assumeTrue(ffmpeg(), "ffmpeg is not installed");
     byte[][] sent = new byte[1][];
     var converter = new ru.holyway.botplatform.scripting.media.FfmpegMediaConverter("ffmpeg",
-        java.time.Duration.ofSeconds(20), 5_000_000, 1);
+        java.time.Duration.ofSeconds(20), 5_000_000, java.time.Duration.ofMinutes(2));
     gateway = new RecordingChatGateway() {
       @Override
       public byte[] download(String fileId, long maxBytes) {
@@ -255,5 +255,28 @@ class JsFilesTest {
     assertTrue(raw.rawBody().length > 0);
     assertEquals("audio/ogg", raw.headers().get("Content-Type"));
     assertEquals("привет", gateway.actions().get(0).text());
+  }
+
+  @Test
+  void eachExecutionHasItsOwnFiftyMegabyteBuffer() throws Exception {
+    gateway = new RecordingChatGateway() {
+      @Override
+      public byte[] download(String fileId, long maxBytes) {
+        return new byte[(int) JsHost.MAX_FILE_BYTES];
+      }
+    };
+    JsCompiledScript script = compile("""
+        on.file(m => {
+          files.download(m.file); files.download(m.file)
+          m.reply('two fit')
+          files.download(m.file)
+        })""");
+    RuntimeException e = assertThrows(RuntimeException.class,
+        () -> run(script, document("a.wav", "audio/x-wav")));
+    assertTrue(e.getMessage().contains("50 МБ"), e.getMessage());
+    assertEquals("two fit", gateway.actions().get(0).text());
+    // the next execution starts with an empty buffer again
+    assertThrows(RuntimeException.class, () -> run(script, document("a.wav", "audio/x-wav")));
+    assertEquals(2, gateway.actions().size());
   }
 }

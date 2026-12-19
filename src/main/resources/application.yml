@@ -36,7 +36,7 @@ bot:
     queue-size: ${QUEUE_SIZE:100}
   scripts:
     max-per-chat: ${SCRIPTS_MAX_PER_CHAT:100}
-    js-timeout: ${SCRIPTS_JS_TIMEOUT:10s}
+    js-timeout: ${SCRIPTS_JS_TIMEOUT:60s}
     http:
       deny-private-networks: ${SCRIPTS_HTTP_DENY_PRIVATE:true}
       allowed-internal-hosts: ${SCRIPTS_HTTP_INTERNAL_HOSTS:instaprovider}
