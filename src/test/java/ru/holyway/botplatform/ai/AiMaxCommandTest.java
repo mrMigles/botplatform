@@ -59,15 +59,15 @@ class AiMaxCommandTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"aimax,4096,false", "aimax,4097,true", "ai,4097,false"})
+  @CsvSource({"aimax,4096,false", "aimax,4097,true", "aimax,25000,true", "ai,4097,false"})
   void selectsClientAndAttachesOnlyOversizedMaxScripts(String command, int length,
                                                        boolean attach) throws Exception {
     var f = new RuntimeTestSupport.Fixture(new GroovyDslEngine(), JS, 100, 20000);
-    var permissions = mock(PermissionService.class);
+    var permissions = f.permissions;
     when(permissions.isBotAdmin(42)).thenReturn(true);
     var views = new ScriptViews(f.statsStore, f.stats, permissions, f.properties, f.runtime);
     var regular = new AiAgentWebTest.FakeLlm(answer(length));
-    var max = new AiAgentWebTest.FakeLlm(answer(20001), answer(length));
+    var max = new AiAgentWebTest.FakeLlm(answer(60001), answer(length));
     var agent = new AiAgentService(regular, JS, f.runtime, new MemoryAiRequestStore(), null,
         permissions, f.stats, views, f.properties);
     try {
@@ -82,7 +82,8 @@ class AiMaxCommandTest {
       assertEquals(isMax ? 2 : 0, max.calls.size());
       assertEquals(isMax ? 0 : 1, regular.calls.size());
       if (isMax) {
-        assertTrue(max.calls.getLast().getLast().content().contains("20000"));
+        assertTrue(max.calls.getLast().getLast().content().contains("60000"));
+        assertTrue(max.calls.getFirst().getFirst().content().contains("60000"));
         assertTrue(max.calls.getFirst().getFirst().content().contains("reply context"));
       }
       String source = f.runtime.list(CHAT).getFirst().record().source();

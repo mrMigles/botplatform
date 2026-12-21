@@ -67,7 +67,6 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
   private final StatsCollector stats;
   private final ScriptViews views;
   private final BotProperties.Ai settings;
-  private final int maxSourceLength;
   private final String systemPrompt;
   private final java.util.concurrent.ExecutorService executor;
   /** Shared by the chat command and the web editor: at most maxConcurrent generations. */
@@ -88,7 +87,6 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
     this.stats = stats;
     this.views = views;
     this.settings = properties.ai();
-    this.maxSourceLength = properties.scripts().maxSourceLength();
     this.systemPrompt = loadPrompt();
     this.slots = new java.util.concurrent.Semaphore(Math.max(1, settings.maxConcurrent()));
     this.executor = java.util.concurrent.Executors.newCachedThreadPool(r -> {
@@ -324,7 +322,7 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
       boolean max = "aimax".equals(ctx.name());
       String prompt = userPrompt(ctx, request, target);
       if (max) {
-        prompt += "\nEach script must fit in " + maxSourceLength
+        prompt += "\nEach script must fit in " + runtime.maxSourceLength(ctx.userId())
             + " UTF-16 code units. Split larger features into up to five scripts.";
       }
       Generation generation = generate(ctx.chatId(), ctx.userId(), prompt,
@@ -458,13 +456,14 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
       return new Attempt(feature, summary, List.of(), List.of(), "Слишком много скриптов (>5)");
     }
     List<ScriptTestHarness.Unit> units = new ArrayList<>();
+    int maxSourceLength = max ? runtime.maxSourceLength(userId) : Integer.MAX_VALUE;
     List<String> errors = new ArrayList<>();
     int index = 0;
     for (JsonNode script : scripts) {
       index++;
       String name = script.path("name").asText("script " + index);
       String code = script.path("code").asText("");
-      if (max && code.length() > maxSourceLength) {
+      if (code.length() > maxSourceLength) {
         errors.add("Скрипт №" + index + " длиннее " + maxSourceLength
             + " символов. Сократите его или разбейте на несколько скриптов.");
         continue;
@@ -761,7 +760,8 @@ public class AiAgentService implements ChatCommand, CallbackHandler {
       throw new Refused("ИИ не настроен: задайте AI_BASE_URL, AI_API_KEY и AI_MODEL");
     }
     String text = request == null ? "" : request.strip();
-    if (text.length() > MAX_REQUEST || (source != null && source.length() > 20_000)) {
+    if (text.length() > MAX_REQUEST
+        || (source != null && source.length() > runtime.maxSourceLength(userId))) {
       throw new Refused("Слишком длинный запрос");
     }
     String denied = throttle(chatId, userId, !"fix".equals(mode));

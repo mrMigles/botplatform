@@ -116,6 +116,26 @@ class ScriptRuntimeTest {
   }
 
   @Test
+  void largerSourceBudgetFollowsTheWriterAcrossEditsCopiesAndRestores() throws Exception {
+    when(f.permissions.isBotAdmin(42)).thenReturn(true);
+    String start = "on.message(m => {}) //";
+    String source = start + "x".repeat(60_000 - start.length());
+    assertThrows(LimitExceededException.class, () -> create(J, source + "x"));
+    LoadedScript original = create(J, source);
+    String id = original.record().id();
+    assertThrows(LimitExceededException.class, () -> runtime.replace(id, source + "!", 43));
+    assertThrows(LimitExceededException.class, () -> runtime.replace(id, source.substring(0, 501), 43));
+    assertEquals(42, runtime.find(id).orElseThrow().record().ownerId());
+    LoadedScript edited = runtime.replace(id, source.substring(0, 32000), 42);
+    String token = runtime.share(List.of(edited));
+    assertThrows(LimitExceededException.class, () -> runtime.installShared("-123", 43, token));
+    assertEquals(1, runtime.installShared("-123", 42, token).size());
+    runtime.archive(edited, 42, "test").orElseThrow();
+    assertThrows(LimitExceededException.class, () -> runtime.restore(CHAT, id, 43));
+    assertEquals(32000, runtime.restore(CHAT, id, 42).record().source().length());
+  }
+
+  @Test
   void compileErrorStoresNothing() {
     assertThrows(ScriptCompileException.class, () -> create(G, "script().when("));
     assertThrows(ScriptCompileException.class, () -> create(J, "const x = 1"));

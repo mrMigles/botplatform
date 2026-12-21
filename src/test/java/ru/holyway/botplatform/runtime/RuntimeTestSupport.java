@@ -54,11 +54,12 @@ public final class RuntimeTestSupport {
     public final TaskScheduler scheduler = mock(TaskScheduler.class);
     public final BotProperties properties;
     public final ScriptRuntime runtime;
+    public final PermissionService permissions = mock(PermissionService.class);
 
     public Fixture(GroovyDslEngine groovy, JsScriptEngine js, int maxPerChat, int maxSource) {
       this.properties = RuntimeTestSupport.properties(maxPerChat, maxSource);
       this.runtime = new ScriptRuntime(List.of(groovy, js), scripts,
-          services(), stats, errors, scheduler, properties);
+          services(), stats, errors, scheduler, properties, permissions);
     }
   }
 

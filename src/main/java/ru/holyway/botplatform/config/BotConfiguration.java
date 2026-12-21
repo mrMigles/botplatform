@@ -91,9 +91,9 @@ public class BotConfiguration {
   public ScriptRuntime scriptRuntime(List<ScriptEngine> engines, ScriptStore store,
                                      ScriptServices services, StatsCollector stats,
                                      ErrorLogStore errors, TaskScheduler scriptScheduler,
-                                     BotProperties properties) {
+                                     BotProperties properties, PermissionService permissions) {
     return new ScriptRuntime(engines, store, services, stats, errors, scriptScheduler,
-        properties);
+        properties, permissions);
   }
 
   @Bean
