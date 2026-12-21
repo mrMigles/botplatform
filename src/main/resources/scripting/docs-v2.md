@@ -22,6 +22,10 @@
 
 ## Чат
 - `chat.send(текст, opts)` → id сообщения
+- `chat.typing()` показывает «печатает…» в текущем чате. Вызови один раз в обработчике
+  перед долгим запросом. Бот обновляет статус до первой отправки в этот чат или выхода
+  из обработчика. Без ответа статус исчезает сам за несколько секунд. Каждый вызов
+  считается действием. В тестовом чате записывается одно действие `typing`.
 - `chat.sendPhoto|sendVideo|sendAnimation|sendDocument|sendAudio|sendVoice(файл, подпись, opts)` — файл: URL, file id, `m.file` или результат `files`/`media`
 - `chat.sendSticker(fileId)`, `chat.sendRandomSticker('НаборСтикеров', '😀')`, `chat.sendDice('🎯')`
 - `chat.edit(id, текст)`, `chat.delete(id)`, `chat.forward(id)`, `chat.pin(id)`, `chat.setTitle(текст)`

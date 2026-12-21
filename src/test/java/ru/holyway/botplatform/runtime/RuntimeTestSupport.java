@@ -40,7 +40,8 @@ public final class RuntimeTestSupport {
                 java.util.List.of())),
         new BotProperties.Ha(false, "", Duration.ofSeconds(30), Duration.ofSeconds(10)),
         new BotProperties.Ai("", "", "", "openai", 3, true, 1000, Duration.ofSeconds(10),
-            Duration.ofMinutes(10), 10, 2, 10),
+            Duration.ofMinutes(10), 10, 2, 10,
+            new BotProperties.Ai.Max("", 32000, Duration.ofMinutes(10))),
         new BotProperties.Web("http://localhost:8080", Duration.ofDays(30), Duration.ofMinutes(10), false, true));
   }
 
@@ -53,11 +54,12 @@ public final class RuntimeTestSupport {
     public final TaskScheduler scheduler = mock(TaskScheduler.class);
     public final BotProperties properties;
     public final ScriptRuntime runtime;
+    public final PermissionService permissions = mock(PermissionService.class);
 
     public Fixture(GroovyDslEngine groovy, JsScriptEngine js, int maxPerChat, int maxSource) {
       this.properties = RuntimeTestSupport.properties(maxPerChat, maxSource);
       this.runtime = new ScriptRuntime(List.of(groovy, js), scripts,
-          services(), stats, errors, scheduler, properties);
+          services(), stats, errors, scheduler, properties, permissions);
     }
   }
 

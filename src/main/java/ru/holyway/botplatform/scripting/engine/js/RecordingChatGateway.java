@@ -37,6 +37,12 @@ public class RecordingChatGateway implements ChatGateway {
   private final List<Action> actions = Collections.synchronizedList(new ArrayList<>());
   private final AtomicInteger ids = new AtomicInteger(1000);
 
+  @Override
+  public Runnable startTyping(String chatId) {
+    record("typing", chatId, null, null, null);
+    return () -> {};
+  }
+
   public List<Action> actions() {
     return List.copyOf(actions);
   }

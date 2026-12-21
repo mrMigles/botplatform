@@ -7,6 +7,9 @@ import java.util.List;
  * API; the AI agent's test harness records the calls instead.
  */
 public interface ChatGateway {
+  /** Start a temporary typing indicator and return its cancellation hook. */
+  Runnable startTyping(String chatId);
+
 
   record Button(String text, String data, String url) {
   }

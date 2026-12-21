@@ -108,6 +108,7 @@ public class ScriptRuntime {
   private final ErrorLogStore errors;
   private final TaskScheduler scheduler;
   private final BotProperties properties;
+  private final PermissionService permissions;
 
   private final Map<String, List<LoadedScript>> chats = new ConcurrentHashMap<>();
   private final Map<String, LoadedScript> byId = new ConcurrentHashMap<>();
@@ -116,7 +117,8 @@ public class ScriptRuntime {
 
   public ScriptRuntime(Collection<ScriptEngine> engines, ScriptStore store,
                        ScriptServices services, StatsCollector stats, ErrorLogStore errors,
-                       TaskScheduler scheduler, BotProperties properties) {
+                       TaskScheduler scheduler, BotProperties properties,
+                       PermissionService permissions) {
     this.engines = engines.stream().collect(Collectors.toMap(ScriptEngine::id,
         Function.identity()));
     this.store = store;
@@ -125,6 +127,7 @@ public class ScriptRuntime {
     this.errors = errors;
     this.scheduler = scheduler;
     this.properties = properties;
+    this.permissions = permissions;
   }
 
   // ---------------------------------------------------------------- loading
@@ -203,7 +206,7 @@ public class ScriptRuntime {
   public synchronized LoadedScript create(String chatId, String engineId, String source, long ownerId,
                              String feature, String name, String origin)
       throws ScriptCompileException, LimitExceededException {
-    validate(chatId, source, null);
+    validate(chatId, source, null, ownerId);
     ScriptEngine engine = engine(engineId);
     Instant now = now();
     ScriptRecord record = new ScriptRecord(null, chatId, engineId, source.strip(), ownerId,
@@ -233,7 +236,7 @@ public class ScriptRuntime {
     if (current == null) {
       throw new IllegalArgumentException("Скрипт не найден");
     }
-    validate(current.record.chatId(), newSource, id);
+    validate(current.record.chatId(), newSource, id, editorId);
     ScriptRecord record = current.record.withSource(newSource.strip(), now());
     if (editorId != 0 && record.ownerId() != editorId) {
       // whoever rewrites a script becomes its author (also for legacy scripts without one), so
@@ -363,7 +366,7 @@ public class ScriptRuntime {
     List<LoadedScript> ready = new ArrayList<>();
     for (var script : scripts) {
       ScriptRecord original = script.record;
-      validate(chatId, original.source(), null);
+      validate(chatId, original.source(), null, user);
       Instant time = now();
       var copy = new ScriptRecord(null, chatId, original.engine(), original.source(), user,
           feature, original.name(), original.enabled(), "share", time, time);
@@ -419,7 +422,7 @@ public class ScriptRuntime {
     Deleted entry = trash(chatId).stream().filter(d -> id.equals(d.id())).findFirst()
         .orElseThrow(() -> new LimitExceededException("Скрипта уже нет в корзине"));
     ScriptRecord r = entry.script();
-    validate(chatId, r.source(), null);
+    validate(chatId, r.source(), null, user);
     // Never run someone else's code with an administrator's privileges on a single tap.
     ScriptRecord copy = new ScriptRecord(null, chatId, r.engine(), r.source(), user, r.feature(),
         r.name(), r.enabled() && r.ownerId() == user, r.origin(), now(), now());
@@ -455,14 +458,20 @@ public class ScriptRuntime {
     return scripts.size();
   }
 
-  private void validate(String chatId, String source, String replacingId)
+  /** Check the writer's own budget so a copy or edit cannot inherit the author's allowance. */
+  public int maxSourceLength(long writerId) {
+    int base = properties.scripts().maxSourceLength();
+    return writerId > 0 && permissions.isBotAdmin(writerId) ? Math.max(base, 60_000) : base;
+  }
+
+  private void validate(String chatId, String source, String replacingId, long writerId)
       throws LimitExceededException {
     if (source == null || source.isBlank()) {
       throw new LimitExceededException("Пустой скрипт");
     }
-    if (source.length() > properties.scripts().maxSourceLength()) {
-      throw new LimitExceededException("Скрипт длиннее " + properties.scripts().maxSourceLength()
-          + " символов");
+    int limit = maxSourceLength(writerId);
+    if (source.length() > limit) {
+      throw new LimitExceededException("Скрипт длиннее " + limit + " символов");
     }
     List<LoadedScript> existing = list(chatId);
     if (replacingId == null && existing.size() >= properties.scripts().maxPerChat()) {

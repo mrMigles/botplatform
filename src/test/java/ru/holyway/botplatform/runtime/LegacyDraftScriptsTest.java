@@ -49,7 +49,7 @@ class LegacyDraftScriptsTest {
     var properties = RuntimeTestSupport.properties(100, 20000);
     runtime = new ScriptRuntime(List.of(GROOVY, mock(JsScriptEngine.class)),
         new MemoryScriptStore(), services, new StatsCollector(new MemoryStatsStore()),
-        new MemoryErrorLogStore(), mock(TaskScheduler.class), properties);
+        new MemoryErrorLogStore(), mock(TaskScheduler.class), properties, mock(PermissionService.class));
     sender = RuntimeTestSupport.sender();
   }
 

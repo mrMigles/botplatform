@@ -191,6 +191,7 @@ public class JsScriptEngine implements ScriptEngine {
         .build();
     memoryGuard.add(context);
     ScheduledFuture<?> timeout = watchdog.schedule(() -> {
+      host.stopTyping();
       try {
         context.close(true);
       } catch (Exception ignored) {
@@ -205,6 +206,7 @@ public class JsScriptEngine implements ScriptEngine {
       throw translate(e, source);
     } finally {
       timeout.cancel(false);
+      host.stopTyping();
       memoryGuard.remove(context);
       try {
         context.close();

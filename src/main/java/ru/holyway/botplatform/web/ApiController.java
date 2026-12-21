@@ -377,9 +377,9 @@ public class ApiController {
     requireView(user, chatId);
     Map<String, Object> result = new LinkedHashMap<>();
     String source = body.source() == null ? "" : body.source();
-    if (source.length() > properties.scripts().maxSourceLength()) {
-      return error(result, "Скрипт длиннее " + properties.scripts().maxSourceLength()
-          + " символов");
+    int limit = runtime.maxSourceLength(user.id());
+    if (source.length() > limit) {
+      return error(result, "Скрипт длиннее " + limit + " символов");
     }
     try {
       if (ScriptRecord.ENGINE_GROOVY.equals(engine(body.engine()))) {

@@ -241,6 +241,26 @@ class WebApiIntegrationTest {
   }
 
   @Test
+  void longScriptsUseBotAdminBudgetForValidationAndSaving() throws Exception {
+    Cookie cookie = login();
+    String source = "on.message(m => {}) //" + "x".repeat(25_000);
+    String body = "{\"chatId\":\"" + GROUP + "\",\"engine\":\"js\",\"source\":\"" + source + "\"}";
+    when(permissions.isChatAdmin(GROUP, USER)).thenReturn(true);
+    for (boolean admin : new boolean[]{false, true}) {
+      when(permissions.isBotAdmin(USER)).thenReturn(admin);
+      mvc.perform(post("/api/validate").cookie(cookie).header("X-BP-CSRF", "1")
+              .header("Origin", "http://localhost")
+              .contentType(MediaType.APPLICATION_JSON).content(body))
+          .andExpect(status().isOk()).andExpect(jsonPath("$.ok").value(admin));
+      mvc.perform(post("/api/chats/" + GROUP + "/scripts").cookie(cookie)
+              .header("X-BP-CSRF", "1").header("Origin", "http://localhost")
+              .contentType(MediaType.APPLICATION_JSON).content(body))
+          .andExpect(admin ? status().isOk() : status().isBadRequest());
+    }
+    assertEquals(1, runtime.list(GROUP).size());
+  }
+
+  @Test
   void mutationsNeedCsrfHeaderAndSameOrigin() throws Exception {
     Cookie cookie = login();
     String body = "{\"engine\":\"js\",\"source\":\"on.text('a', m => m.reply('b'))\"}";
