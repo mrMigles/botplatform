@@ -49,6 +49,7 @@ const message = {
 };
 
 const chat = {
+  typing: ['f', '()', 'Показывать «печатает…» до отправки ответа в текущий чат'],
   id: ['p', 'string', 'ID чата'],
   send: ['f', sendOpts, 'Отправить сообщение → id'],
   sendPhoto: ['f', '(url, caption, opts)', 'Отправить фото'],

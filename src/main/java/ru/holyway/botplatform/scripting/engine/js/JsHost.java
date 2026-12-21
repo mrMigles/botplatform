@@ -167,16 +167,40 @@ public final class JsHost {
 
   // ------------------------------------------------------------ telegram
 
+  private Runnable cancelTyping;
+  private boolean typingFinished;
+
+  @HostAccess.Export
+  public synchronized void typing() {
+    action("Индикатор набора текста", chatId, false);
+    if (!typingFinished && cancelTyping == null) {
+      cancelTyping = gateway.startTyping(chatId);
+    }
+  }
+
+  synchronized void stopTyping() {
+    typingFinished = true;
+    if (cancelTyping != null) {
+      cancelTyping.run();
+      cancelTyping = null;
+    }
+  }
+
+  private void sending(String what, String chat) {
+    action(what, chat, false);
+    if (chatId.equals(chat)) stopTyping();
+  }
+
   @HostAccess.Export
   public int send(String chat, String text, String optionsJson) throws Exception {
-    action("Отправка сообщений", chat, false);
+    sending("Отправка сообщений", chat);
     return SentMessages.sent(chat, gateway.send(chat, text, options(optionsJson)));
   }
 
   @HostAccess.Export
   public int sendMedia(String kind, String chat, String url, String caption, String optionsJson)
       throws Exception {
-    action("Отправка медиа", chat, false);
+    sending("Отправка медиа", chat);
     return SentMessages.sent(chat, gateway.sendMedia(kind, chat, url, caption,
         options(optionsJson)));
   }
@@ -187,7 +211,7 @@ public final class JsHost {
     if (!FILE_KINDS.contains(kind)) {
       throw new IllegalArgumentException("Неизвестный тип медиа: " + kind);
     }
-    action("Отправка файлов", chat, false);
+    sending("Отправка файлов", chat);
     Blob blob = blob(handle);
     return SentMessages.sent(chat, gateway.sendFile(kind, chat, blob.data(), blob.name(),
         caption, options(optionsJson)));
@@ -195,21 +219,21 @@ public final class JsHost {
 
   @HostAccess.Export
   public int sendSticker(String chat, String fileId, String optionsJson) throws Exception {
-    action("Отправка стикеров", chat, false);
+    sending("Отправка стикеров", chat);
     return SentMessages.sent(chat, gateway.sendSticker(chat, fileId, options(optionsJson)));
   }
 
   @HostAccess.Export
   public int sendRandomSticker(String chat, String set, String emoji, String optionsJson)
       throws Exception {
-    action("Отправка стикеров", chat, false);
+    sending("Отправка стикеров", chat);
     return SentMessages.sent(chat, gateway.sendRandomSticker(chat, set, emoji,
         options(optionsJson)));
   }
 
   @HostAccess.Export
   public int sendDice(String chat, String emoji, String optionsJson) throws Exception {
-    action("Отправка кубика", chat, false);
+    sending("Отправка кубика", chat);
     return SentMessages.sent(chat, gateway.sendDice(chat, emoji, options(optionsJson)));
   }
 
@@ -230,7 +254,7 @@ public final class JsHost {
 
   @HostAccess.Export
   public int forward(String toChat, String fromChat, int messageId) throws Exception {
-    action("Пересылка сообщений", toChat, false);
+    sending("Пересылка сообщений", toChat);
     if (!fromChat.equals(chatId)) {
       services.checkChatAccess(chatId, ownerId, fromChat, false);
     }

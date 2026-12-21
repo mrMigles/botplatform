@@ -284,6 +284,47 @@ public class JsScriptEngineTest {
   }
 
   @Test
+  void typingIsScopedToOneHandlerAndStopsBeforeReply() throws Exception {
+    var active = new java.util.concurrent.atomic.AtomicBoolean();
+    gateway = new RecordingChatGateway() {
+      @Override public Runnable startTyping(String chatId) {
+        assertEquals(CHAT, chatId);
+        super.startTyping(chatId);
+        active.set(true);
+        return () -> active.set(false);
+      }
+
+      @Override public int send(String chatId, String text, SendOptions options) {
+        assertFalse(active.get());
+        return super.send(chatId, text, options);
+      }
+    };
+    run(compile("on.message(m => { chat.typing(); chat.typing(); m.reply('ok'); chat.typing() })"),
+        message("hi"));
+    assertEquals(List.of("typing", "send"),
+        gateway.actions().stream().map(RecordingChatGateway.Action::type).toList());
+    run(compile("on.message(m => chat.typing())"), message("hi"));
+    assertFalse(active.get());
+    var broken = compile("on.message(m => { chat.typing(); throw Error('oops') })");
+    assertThrows(RuntimeException.class, () -> run(broken, message("hi")));
+    assertFalse(active.get());
+    assertEquals(4, gateway.actions().size());
+  }
+
+  @Test
+  void typingRequiresHandleAndConsumesActions() throws Exception {
+    assertThrows(ScriptCompileException.class, () -> compile("chat.typing(); on.message(m=>1)"));
+    var filter = compile("on.message(m => { chat.typing(); return true }, m => 1)");
+    assertThrows(IllegalStateException.class, () -> run(filter, message("hi")));
+    var other = compile("on.message(m => bot.chat('42').typing())");
+    assertThrows(RuntimeException.class, () -> run(other, message("hi")));
+    assertTrue(gateway.actions().isEmpty());
+    var spam = compile("on.message(m => { for(let i=0;i<11;i++) chat.typing() })");
+    assertThrows(ScriptLimitException.class, () -> run(spam, message("hi")));
+    assertEquals(1, gateway.actions().size());
+  }
+
+  @Test
   void filtersCanNotAct() throws Exception {
     JsCompiledScript script = compile("on.message(m => { chat.send('x'); return true }, m => 1)");
     assertThrows(IllegalStateException.class, () -> run(script, message("hi")));

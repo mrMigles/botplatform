@@ -3,6 +3,7 @@ package ru.holyway.botplatform.scripting.engine.js;
 import org.apache.commons.lang3.StringUtils;
 import org.telegram.telegrambots.bots.DefaultAbsSender;
 import org.telegram.telegrambots.meta.api.methods.AnswerCallbackQuery;
+import org.telegram.telegrambots.meta.api.methods.send.SendChatAction;
 import org.telegram.telegrambots.meta.api.methods.GetFile;
 import org.telegram.telegrambots.meta.api.methods.ForwardMessage;
 import org.telegram.telegrambots.meta.api.methods.groupadministration.SetChatTitle;
@@ -26,11 +27,47 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 
 public class TelegramChatGateway implements ChatGateway {
 
   private final AbsSender sender;
   private final MediaConverter converter;
+
+  @Override
+  public Runnable startTyping(String chatId) {
+    return startTyping(chatId, CompletableFuture.delayedExecutor(4, TimeUnit.SECONDS));
+  }
+
+  Runnable startTyping(String chatId, Executor delay) {
+    // Telegram expires typing after five seconds. Never queue overlapping requests or
+    // block the chat worker on a cosmetic operation. Stop on failure (including 429).
+    class Indicator implements Runnable {
+      private boolean stopped;
+
+      @Override
+      public synchronized void run() {
+        if (stopped) return;
+        try {
+          sender.executeAsync(SendChatAction.builder().chatId(chatId).action("typing").build())
+              .thenAcceptAsync(ok -> {
+                if (Boolean.TRUE.equals(ok)) run();
+              }, delay);
+        } catch (Exception ignored) {
+          // A failed status update must not suppress the reply.
+        }
+      }
+
+      synchronized void stop() {
+        stopped = true;
+      }
+    }
+    Indicator indicator = new Indicator();
+    indicator.run();
+    return indicator::stop;
+  }
 
   public TelegramChatGateway(AbsSender sender) {
     this(sender, null);

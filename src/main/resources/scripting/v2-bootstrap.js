@@ -184,6 +184,7 @@
     id = String(id);
     return Object.freeze({
       id,
+      ...(id === String(host.chatId()) ? { typing: () => host.typing() } : {}),
       send: (text, o) => host.send(id, str(text), options(o)),
       sendPhoto: (src, caption, o) => mediaSend('photo', id, src, caption, o),
       sendVideo: (src, caption, o) => mediaSend('video', id, src, caption, o),
